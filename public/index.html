@@ -639,6 +639,8 @@ input.hm{width:92px;padding:4px 6px;border:1px solid var(--border2);border-radiu
 /* 源与窗口天图的天顶角分区：≤ 50° 浅蓝、50°—70° 浅绿（方案二，用户 11-24 选） */
 .wb-atlas-globe.is-dim~g .wb-atlas-reach .wb-atlas-band-fill{fill:var(--zone-ring);fill-opacity:1}
 .wb-atlas-globe.is-dim~g .wb-atlas-reach50 .wb-atlas-band-fill{fill:var(--zone-in);fill-opacity:1}
+/* 邻近源图中心的亮星瞄准框只是标记，不能点 */
+.wb-atlas-neighbor .wb-sky-target{cursor:default}
 
 .wb-cat-toolbar{display:flex;gap:.55rem .85rem;align-items:center;flex-wrap:wrap;margin:.6rem 0}
 .wb-cat-toolbar label{display:inline-flex;align-items:center;gap:.35rem;flex-wrap:wrap}
@@ -889,6 +891,11 @@ input.hm{width:92px;padding:4px 6px;border:1px solid var(--border2);border-radiu
 .mp-msg{margin:0 0 10px;padding:8px 12px;border-radius:8px;background:var(--sunk);font-size:13px}
 .mp-msg.is-bad{color:var(--danger)}
 .win-track em.sii-moon{position:absolute;inset-block:0;background:var(--moon);opacity:.28}
+/* 11-28：亮星可选中（星名可点、选中行高亮；右栏星卡的时段条） */
+.sii-table .win-link{display:inline;max-width:none;font-weight:500;white-space:nowrap}
+.sii-table tr.sii-off .win-link{color:var(--faint)}
+.sii-sheet-track{margin-top:8px}
+.sii-sheet-track .win-track{height:10px}
 
 </style>
 </head>
@@ -1708,8 +1715,9 @@ const WBGeo = (() => {
     };
     return {sunrise:cross(0,1),sunset:cross(0,-1),darkStart:cross(c.sun,-1),darkEnd:cross(c.sun,1)};
   }
-  function groundTrack(date,s){
-    const c=config(null), v=source(s), N=frames(date,c);
+  // preview 可选：亮星用 WBStars.preview()（天顶角 ≤ 80° 等），伽马源不传（登记值）
+  function groundTrack(date,s,preview=null){
+    const c=config(preview), v=source(s), N=frames(date,c);
     if(!v)return [];
     const up=Math.cos(c.z*R), moonMax=Math.cos(c.sep*R);
     return N.rows.map((f,i)=>{
@@ -7001,7 +7009,7 @@ const WBWindows = (() => {
     rangeStart: "", rangeEnd: "",
     query: "", catalog: "all", status: "published", sort: "month", measure: "geometry_hours",
     page: 0, expected: false, includeRain: true, invisible: false, nightSort: "duration",
-    selected: null, compare: new Set(), preview: null, ready: false, error: "",
+    selected: null, star: null, compare: new Set(), preview: null, ready: false, error: "",
     yearRows: new Map(), yearBasis: new Map(), monthRows: [], nightRows: [],
     monthBasis: null, annualBusy: false, monthBusy: false, nightBusy: false,
     preferences: U.store.get("window-preferences", {}),
@@ -7048,6 +7056,8 @@ const WBWindows = (() => {
   const expectedFraction = month => WBPolicy.get("obs_fraction")?.[month] ?? null;
   const monthKey = () => `${state.year}-${String(state.month).padStart(2,"0")}`;
   const selected = () => rows().find(r => r.id === state.selected);
+  // “某一晚”里选中的亮星（11-28 起）：有它时右栏、台站天空和邻近源都跟它走；点任何伽马源就清掉
+  const starOn = () => state.tab === "night" && state.star && typeof WBStars !== "undefined" ? WBStars.star(state.star) : null;
   const filter = (r, search = true) => {
     if (state.catalog !== "all" && state.catalog !== r.catalog) return false;
     if (state.status === "focus" && !preference(r.id).focus) return false;
@@ -7418,6 +7428,7 @@ const WBWindows = (() => {
       <details class="win-sec win-fold"${state.nightsOpen?" open":""}><summary data-act="wiFoldNights"><h3>${state.month} 月逐夜窗口</h3></summary><div data-part="windowNights">${state.nightsOpen?nightStrip():""}</div></details>`;
   }
   function details(){
+    if (starOn()) { const h=WBStars.sheet(state.star, state.night); if (h) return h; }
     const s=selected();
     if (!s) return `<div class="win-side-empty"><b>还没有选源</b><p class="note">在表里点一行，或在天图上点一个源。这里会显示它每个月能看多久、逐夜窗口和天顶角分布${globalThis.LACT_PUBLIC ? "" : "，也可以从这里加入任务"}。</p></div>`;
     const c=sheetCtx(s);
@@ -7481,7 +7492,7 @@ const WBWindows = (() => {
     const manual = typeof WBManual !== "undefined" && WBManual.enabled();
     return `${state.nightBusy&&!state.nightRows.length ? '<p class="note" role="status">正在计算这一晚…</p>' : ""}
       ${state.nightRows.length ? `<div class="scroll-x win-table-wrap"><table class="win-table win-nighttable"><thead><tr><th title="勾选后在下面对比天顶角轨迹">对比</th><th>源</th><th>可见时段 <span class="muted" style="font-weight:400">${span.join("—")}</span></th><th class="num">几何</th><th class="num">整阵</th><th class="num">四组</th><th class="num">最佳时刻</th><th class="num">最佳天顶角</th><th class="num">最小离月</th></tr></thead>
-      <tbody>${display.map(item=>{const src=item.row, r=byId.get(src.id), on=item.ids.includes(state.selected);return `<tr class="click${on?" sel":""}" data-wi-row="${U.esc(src.id)}">
+      <tbody>${display.map(item=>{const src=item.row, r=byId.get(src.id), on=!starOn()&&item.ids.includes(state.selected);return `<tr class="click${on?" sel":""}" data-wi-row="${U.esc(src.id)}">
         <td><input aria-label="对比 ${U.esc(src.name)}" type="checkbox" data-change="wiCompare" data-arg="${U.esc(r.id)}"${state.compare.has(r.id)?" checked":""}></td>
         <th scope="row"><button class="win-link" type="button" data-act="wiSelect" data-arg="${U.esc(src.id)}">${U.esc(src.name)}</button>${manual && r.geometry_min > 0 ? `<button type="button" class="chip mp-add" data-act="mpAdd" data-arg="${U.esc(src.id)}" title="排进下面的手排时间轴">排入</button>` : ""}<div class="win-meta" title="${U.esc(metaLine(item))}">${U.esc(metaLine(item))}</div></th>
         <td class="win-trackcell">${windowTrack(r)}<span class="tiny muted num">${U.esc(windowsText(r))}${r.blocking ? " · " + U.esc(r.blocking) : ""}</span></td>
@@ -7498,7 +7509,8 @@ const WBWindows = (() => {
     const available=rows().filter(r=>filter(r));
     const hours=Object.fromEntries(available.filter(r=>state.yearRows.has(r.id)).map(r=>
       [r.id,Array.from({length:12},(_,i)=>monthValue(r.id,i+1,"geometry_hours",false))]));
-    return WBAtlas.render(available,{month:state.month,hours,date:state.night,focus:state.selected,part,scale:heatScale()});
+    const focus=part==="sky" && starOn() || state.selected;
+    return WBAtlas.render(available,{month:state.month,hours,date:state.night,focus,part,scale:heatScale()});
   }
   const skyMarkup = () => atlasMarkup("sky");
   function yearToolbar(){
@@ -7608,13 +7620,21 @@ const WBWindows = (() => {
     focusSource(id);
   }
   function focusSource(id){
-    state.selected=id; clearMonth();
+    state.selected=id; state.star=null; clearMonth();
     if (App.state.route === "windows") {
       refresh();
       const side=document.getElementById("window-source");
       if (side && side.getBoundingClientRect().top > window.innerHeight*0.7) side.scrollIntoView({block:"start",behavior:"smooth"});
     }
     else App.go("windows");
+  }
+  /* 选中一颗亮星（id 为 null 时取消）：右栏换成星卡，台站天空标出它，邻近源以它为中心 */
+  function focusStar(id){
+    state.star=id || null;
+    if (App.state.route !== "windows") return;
+    refresh();
+    const side=document.getElementById("window-source");
+    if (id && side && side.getBoundingClientRect().top > window.innerHeight*0.7) side.scrollIntoView({block:"start",behavior:"smooth"});
   }
   function clearMonth(){ state.monthRows=[]; state.monthBasis=null; state.monthTicket=Symbol(); state.monthBusy=false; state.monthFor=null; }
   function clearNight(){ state.nightRows=[]; state.compare.clear(); state.nightPage=1; state.nightTicket=Symbol(); state.nightBusy=false; state.nightFor=null; }
@@ -7788,6 +7808,8 @@ const WBWindows = (() => {
     if(ev.target.closest("[data-tap]")&&matchMedia("(hover: none)").matches)return; // 触屏点月份格只看小时数，点源名才选源
     const row=ev.target.closest("tr[data-wi-row]");
     if(row) focusSource(row.dataset.wiRow);
+    const starRow=ev.target.closest("tr[data-sii-row]");
+    if(starRow) focusStar(starRow.dataset.siiRow);
   });
   App.acts.wiShowFields=()=>{ if(typeof WBAtlas!=="undefined") WBAtlas.showLayer("pointings"); App.acts.wiTab("atlas"); };
   App.acts.wiTab=value=>{ if(!TABS.some(([k])=>k===value))return; state.tab=value; U.store.set("window-tab",value); refresh(); };
@@ -7879,7 +7901,7 @@ const WBWindows = (() => {
     clearYear();clearMonth();clearNight();refresh();
   };
   App.acts.wiResetPreview=()=>{state.preview=null;clearYear();clearMonth();clearNight();refresh();};
-  return {render,mount,focusSource,zenithPanel,parseCoord,sheet,mountSheet,pagePart,get ready(){return state.ready;},
+  return {render,mount,focusSource,focusStar,get star(){return state.star;},zenithPanel,parseCoord,sheet,mountSheet,pagePart,get ready(){return state.ready;},
     row:id=>rows().find(r=>r.id===id),
     // 同一处各目录的行（和表里同一套合并规则），给手排的 5σ 估计用
     members:id=>{const s=rows().find(r=>r.id===id); return s ? (sheetCtx(s).group?.members || [s]) : null;},get night(){return state.night;},get preview(){return state.preview;},get error(){return state.error;},get selected(){return state.selected;},
@@ -8470,8 +8492,10 @@ const WBAtlas = (() => {
   const exposureState = {...STATE, frame: "equatorial", centerLongitude: null, layers: {...STATE.layers, summer: false, extent: false, sources: false, pointings: false}, kernel: null, channel: "f32eq_hours",
     simulation: null, cursor: null, planned: true, planId: null};
   const reportExposureState = {...exposureState, layers:{...exposureState.layers}};
-  let options = {}, catalog = [], focus = null, stars = null, starsPromise = null, starsError = null, neighborOptions = null, detailStars = U.store.get("sky-neighbor-stars", true);
-  const currentFocus = () => catalog.find(s => s.id === focus) || null;
+  // focusStar：“某一晚”里选中的亮星（11-28 起亮星也能像伽马源一样选中；只用于台站天空和邻近源）
+  let options = {}, catalog = [], focus = null, focusStar = null, stars = null, starsPromise = null, starsError = null, neighborOptions = null, detailStars = U.store.get("sky-neighbor-stars", true);
+  const currentFocus = () => focusStar || catalog.find(s => s.id === focus) || null;
+  const isStar = row => row?.kind === "star";
   const CHANNELS = {f32_hours: "整阵小时", s8_group_hours: "四组组·小时", f32eq_hours: "F32 当量小时"};
   const kernelLabel = (id, kernel) => kernel.kind === "tophat"
     ? `${number(kernel.radius_deg)}° 硬截断` : id === "pessimistic" ? "悲观衰减" : id;
@@ -8639,8 +8663,11 @@ const WBAtlas = (() => {
     options = {...config, month: Number(config.month) || 1};
     catalog = list(sources);
     const requested = typeof config.focus === "object" ? config.focus?.id : config.focus;
+    // 亮星：传进来的是一颗星（WBStars.star），不在伽马目录里；只给台站天空和邻近源用
+    if (Object.hasOwn(config, "focus")) focusStar = isStar(config.focus) ? source(config.focus) : null;
     // 不替用户选源：没选过就不高亮任何一个（原来默认选目录里第一个，名字还会带到曝光图上）
-    if (requested && catalog.some(s => s.id === requested)) focus = requested;
+    if (focusStar) focus = null;
+    else if (requested && catalog.some(s => s.id === requested)) focus = requested;
     else if (Object.hasOwn(config, "focus") && !requested) focus = null;
     if (focus && !currentFocus()) focus = null;
     const atlas = `<section class="card wb-atlas-card" data-wb-atlas-host data-wb-screenshot="gamma-atlas">
@@ -8881,6 +8908,8 @@ const WBAtlas = (() => {
   const GREEK = {alf:"α",bet:"β",gam:"γ",del:"δ",eps:"ε",zet:"ζ",eta:"η",tet:"θ",iot:"ι",kap:"κ",lam:"λ","mu.":"μ","nu.":"ν",ksi:"ξ",omi:"ο","pi.":"π",rho:"ρ",sig:"σ",tau:"τ",ups:"υ",phi:"φ",chi:"χ",psi:"ψ",ome:"ω"};
   const starName = s => String(s?.name || "").replace(/^\*+\s*/, "").replace(/^(alf|bet|gam|del|eps|zet|eta|tet|iot|kap|lam|mu\.|nu\.|ksi|omi|pi\.|rho|sig|tau|ups|phi|chi|psi|ome)(\d{0,2}) /, (m, g, k) => GREEK[g] + k + " ");
   const vmag = v => U.fin(v) ? String(+Number(v).toFixed(1)) : "—";
+  // 带常用中文名（WBStars 里那份，如“织女一（织女星）”）
+  const starLabel = s => typeof WBStars !== "undefined" && WBStars.label ? WBStars.label(s) : starName(s);
   const starDefault = () => {
     const max = WBPolicy.display()?.star_max_mag, d = WBCatalog.meta?.stars?.defaultMagnitudeLimit;
     const v = U.fin(d) ? d : STAR_DEFAULT_V;
@@ -8888,6 +8917,8 @@ const WBAtlas = (() => {
   };
   const skySize = [520, 420], skyCenter = [260, 208], horizon = 169;
   let trackCache = null, solarCache = null;
+  // 台站天空上画出来的亮星和伽马源的位置（图内坐标），悬停 / 点击时找最近的一颗
+  const skyHit = {stars: [], gamma: []};
   function skyBounds() {
     const [a,b] = WBPolicy.bounds(skyState.date);
     return skyState.customStart === null ? [a,b] : [skyState.customStart,b];
@@ -8983,9 +9014,11 @@ const WBAtlas = (() => {
   }
   function groundTrail(date, row) {
     if (!row) return {html:"", message:"选择一个源查看合格轨迹。"};
-    const key = [date,row.id,row.ra,row.dec,row.name].join("|");
+    // 亮星按亮星条件（WBStars.preview：天顶角 ≤ 80°、月光下也算），伽马源按登记值
+    const starRule = isStar(row) && typeof WBStars !== "undefined" ? WBStars.preview() : null;
+    const key = [date,row.id,row.ra,row.dec,row.name,JSON.stringify(starRule)].join("|");
     if (trackCache?.key === key) return trackCache;
-    const points = WBGeo.groundTrack?.(date,row);
+    const points = WBGeo.groundTrack?.(date,row,starRule);
     if (!Array.isArray(points)) return {html:"", message:"未提供所选源的合格轨迹。"};
     const runs = [];
     let current = null;
@@ -9004,11 +9037,14 @@ const WBAtlas = (() => {
       const first = run[0], last = run.at(-1);
       const projected = run.map(p => horizontal(p.alt,p.az));
       const [x,y] = projected[0], [endX,endY] = projected.at(-1);
-      const title = `${row.name} · 几何合格样点 ${localTime(first.utc)} — ${localTime(last.utc)}`;
+      const title = `${row.short || row.name} · ${starRule ? "按亮星条件能看" : "几何合格样点"} ${localTime(first.utc)} — ${localTime(last.utc)}`;
       const path = run.length > 1 ? `<path d="M${projected.map(pair).join("L")}"/><circle cx="${endX}" cy="${endY}" r="2.5"/>` : "";
       return `<g class="wb-ground-trail" data-wb-ground-trail><title>${U.esc(title)}</title>${path}<circle cx="${x}" cy="${y}" r="2.5"/></g>`;
     }).join("");
-    const message = runs.length ? `${row.name} · 虚线为登记几何条件下的合格样点，圆点标记每段首尾。` : `${row.name} · 这一夜没有几何合格样点。`;
+    const who = row.short || row.name;
+    const message = starRule
+      ? (runs.length ? `${who} · 虚线为亮星条件（天顶角 ≤ ${starRule.zenith}°，月光下也算）下能看的时段，圆点标记每段首尾。` : `${who} · 这一夜按亮星条件看不到。`)
+      : runs.length ? `${row.name} · 虚线为登记几何条件下的合格样点，圆点标记每段首尾。` : `${row.name} · 这一夜没有几何合格样点。`;
     trackCache = {key, html, message};
     return trackCache;
   }
@@ -9022,6 +9058,7 @@ const WBAtlas = (() => {
     }
     ctx.setTransform(ratio,0,0,ratio,0,0);
     ctx.clearRect(0,0,w,h);
+    skyHit.stars = [];
     if (!skyState.showStars || !stars) return 0;
     const shown = stars.filter(s => U.fin(s.mag) && s.mag <= skyState.limit).map(s => starPosition(s, ms));
     const style = getComputedStyle(canvas);
@@ -9033,6 +9070,7 @@ const WBAtlas = (() => {
       if (row.alt < 0) continue;
       count++;
       const [x,y] = horizontal(row.alt,row.az);
+      skyHit.stars.push({x, y, row});
       ctx.globalAlpha = clamp(.28 + (max - row.mag) * .08, .28, .95);
       ctx.beginPath();
       starShape(x,y,clamp(4.5 - .43 * row.mag,1.2,5.5)).forEach(([px,py],i)=>i?ctx.lineTo(px,py):ctx.moveTo(px,py));
@@ -9065,7 +9103,8 @@ const WBAtlas = (() => {
     host.querySelector("[data-wb-star-label]").textContent = vmag(skyState.limit);
     const limitInput = host.querySelector("[data-wb-star-limit]");
     if (limitInput && Number(limitInput.value) !== skyState.limit) limitInput.value = String(skyState.limit);
-    const f = currentFocus(), data = WBGeo.sky(skyState.time, catalog), fPosition = data.sources.find(s => s.id === f?.id);
+    const f = currentFocus(), data = WBGeo.sky(skyState.time, catalog);
+    const fPosition = isStar(f) ? WBGeo.sky(skyState.time, [f]).sources[0] : data.sources.find(s => s.id === f?.id), fName = f?.short || f?.name;
     const dark = WBPolicy.get("dark_def"), moonSep = WBPolicy.get("moon_sep");
     const trail = skyState.showTrack ? groundTrail(skyState.date,f) : null;
     const [x, y] = skyCenter, clip = "wb-station-horizon";
@@ -9080,21 +9119,24 @@ const WBAtlas = (() => {
     if (skyState.showFov && fPosition) {
       const camera = WBPolicy.get("camera")?.fov_radius_deg, effective = WBPolicy.get("layout_policy")?.usable_radius_deg;
       for (const [r, kind, label] of [[camera,"camera","相机"],[effective,"effective","有效"]]) {
-        if (U.fin(r)) html += `<path class="wb-atlas-${kind}" d="${horizontalRing(fPosition, r)}"><title>${U.esc(f.name)} · ${label}半径 ${r}°</title></path>`;
+        if (U.fin(r)) html += `<path class="wb-atlas-${kind}" d="${horizontalRing(fPosition, r)}"><title>${U.esc(fName)} · ${label}半径 ${r}°</title></path>`;
       }
     }
     if (trail) html += trail.html;
     if (data.sun.alt >= 0) html += skyPoint(data.sun,"sun","太阳");
     if (data.moon.alt >= 0) html += skyPoint(data.moon,"moon","月亮");
+    skyHit.gamma = [];
     if (skyState.showGamma) {
-      html += data.sources.filter(s => s.alt >= 0 && s.id !== focus).map(s => skyPoint(s, "sky-source", s.name)).join("");
+      const shown = data.sources.filter(s => s.alt >= 0 && s.id !== focus);
+      skyHit.gamma = shown.map(s => horizontal(s.alt, s.az));
+      html += shown.map(s => skyPoint(s, "sky-source", s.name)).join("");
     }
-    if (fPosition && fPosition.alt >= 0) html += skyPoint(fPosition, "sky-focus", f.name);
+    if (fPosition && fPosition.alt >= 0) html += skyPoint(fPosition, "sky-focus", fName);
     host.querySelector("[data-wb-station]").innerHTML = html + "</g>";
     const sunState = data.sun.alt < dark.sun_max_deg ? "达到太阳高度条件" : data.sun.alt < 0 ? "暮光" : "白昼";
     host.querySelector("[data-wb-sky-conditions]").textContent =
       `太阳 ${number(data.sun.alt)}° · ${sunState}（登记阈值 ${number(dark.sun_max_deg)}°） · 月亮 ${number(data.moon.alt)}° · ${data.moon.alt >= 0 ? `离月需 ≥ ${number(moonSep)}°` : "月亮在地平线下"}` +
-      (fPosition ? ` · ${f.name} 离月 ${number(fPosition.moon_sep_deg)}°` : "");
+      (fPosition ? ` · ${fName}${isStar(f) ? ` 天顶角 ${number(90 - fPosition.alt)}°` : ""} 离月 ${number(fPosition.moon_sep_deg)}°` : "");
     host.querySelector("[data-wb-solar-events]").innerHTML = solarReadout(skyState.date,dark);
     const track = host.querySelector("[data-wb-track-status]");
     track.hidden = !trail;
@@ -9102,11 +9144,11 @@ const WBAtlas = (() => {
     const starCount = drawStars(host.querySelector("[data-wb-stars]"), skyState.time);
     const status = host.querySelector("[data-wb-sky-status]");
     status.textContent = !skyState.showStars ? "" : starsPromise ? "正在读取亮星目录…" : starsError ? `未提供亮星目录 · ${starsError}`
-      : stars ? `亮星 V ≤ ${vmag(skyState.limit)} · 地平线上 ${starCount} 颗 · 星等数值越小越亮，上限在“图层”里调` : "";
+      : stars ? `亮星 V ≤ ${vmag(skyState.limit)} · 地平线上 ${starCount} 颗 · 鼠标停在星上看名字，点一下选中它 · 星等上限在“图层”里调（数值越小越亮）` : "";
     const target = host.querySelector("[data-wb-sky-neighbors]");
     if (target.dataset.source !== (f?.id ?? "")) {
       target.dataset.source = f?.id ?? "";
-      target.innerHTML = f ? neighborsHtml(f, "sky-neighbor") : '<div class="wb-sky-hint"><b>邻近源</b><p class="note">选中一个源后，这里画它周围 5° 内的目录源和展宽，左边的天空图会标出它的位置、视场和合格轨迹。</p></div>';
+      target.innerHTML = f ? neighborsHtml(f, "sky-neighbor") : '<div class="wb-sky-hint"><b>邻近源</b><p class="note">选中一个源（或一颗亮星）后，这里画它周围 5° 内的目录源和展宽，左边的天空图会标出它的位置、视场和合格轨迹。</p></div>';
     }
     const n = target.querySelector("[data-wb-neighbor-host]");
     if (n) drawNeighbors(n, {focus:f, rows:catalog});
@@ -9156,6 +9198,43 @@ const WBAtlas = (() => {
         event.target.dispatchEvent(new MouseEvent("click",{bubbles:true}));
       }
     });
+    // 亮星画在下面的位图上：在上面的 svg 里按鼠标位置找最近的一颗（7 像素内）。
+    // 伽马源优先：指着伽马源（或离它 7 像素内）时不认星。
+    const svg = host.querySelector("[data-wb-station]");
+    let tipFor = null;
+    const nearestStar = event => {
+      if (event.target.closest("[data-act]")) return null;
+      const r = svg.getBoundingClientRect();
+      if (!r.width) return null;
+      const k = skySize[0] / r.width, px = (event.clientX - r.left) * k, py = (event.clientY - r.top) * k, lim = 7 * k;
+      if (skyHit.gamma.some(([gx, gy]) => Math.hypot(gx - px, gy - py) <= lim)) return null;
+      // 最近的一颗；几乎重合的（如 α UMa 和 α UMa A）取亮的
+      let best = null, bestD = lim;
+      for (const p of skyHit.stars) {
+        const d = Math.hypot(p.x - px, p.y - py);
+        if (d > lim) continue;
+        if (!best || d < bestD - .5 || (Math.abs(d - bestD) <= .5 && p.row.mag < best.row.mag)) { best = p; bestD = Math.min(d, bestD); }
+      }
+      return best;
+    };
+    const hideTip = () => { if (tipFor) { tipFor = null; TapTip.hide(); } svg.style.cursor = ""; };
+    svg.addEventListener("pointermove", event => {
+      if (event.pointerType === "touch") return;
+      const hit = nearestStar(event);
+      if (!hit) { hideTip(); return; }
+      svg.style.cursor = "pointer";
+      if (tipFor === hit.row.id) return;
+      tipFor = hit.row.id;
+      const s = hit.row;
+      TapTip.show(`${starLabel(s)} · V ${U.n(s.mag, 2)}\n高度 ${U.n(s.alt, 1)}° · 方位 ${U.n(s.az, 0)}° · 离月 ${U.n(s.moon_sep_deg, 0)}°\n点一下选中它`, event.clientX, event.clientY);
+    });
+    svg.addEventListener("pointerleave", hideTip);
+    svg.addEventListener("click", event => {
+      const hit = nearestStar(event);
+      if (!hit) return;
+      hideTip();
+      App.acts.wbAtlasPick(hit.row.id);
+    });
   }
   function radiusFor(s) {
     const e = s.extension || {};
@@ -9177,7 +9256,7 @@ const WBAtlas = (() => {
     (radiusFor(c) !== radiusFor(row) || separation(c,row) > 1e-7));
   function neighborsHtml(f, kind) {
     return `<section class="wb-atlas-neighbor" data-wb-neighbor-host="${kind}" data-wb-screenshot="source-neighbors">
-      <h3>${U.esc(f.name)} · 邻近源</h3>
+      <h3>${U.esc(f.short || f.name)} · 邻近源</h3>
       ${markerLegend}
       ${kind==="detail-neighbor"?`<div class="wb-atlas-controls"><label><input type="checkbox" data-wb-neighbor-stars ${detailStars?"checked":""}> 显示亮星</label>
         <label>星等上限 V <input type="range" min="0" max="${WBPolicy.display()?.star_max_mag ?? 8}" step=".5"
@@ -9231,10 +9310,12 @@ const WBAtlas = (() => {
         const star = starPosition(original, skyState.time ?? Date.now());
         if (separation(star,f) > max) continue;
         const pt = projectLocal([star.ra, star.dec]);
-        if (pt) svg += `<path class="wb-atlas-localstar" d="M${starShape(...pt,clamp(4.4 - .35 * star.mag,1.4,5.5)).map(pair).join("L")}Z"><title>${U.esc(starName(star))} · V = ${vmag(star.mag)}</title></path>`;
+        if (pt) svg += `<path class="wb-atlas-localstar" d="M${starShape(...pt,clamp(4.4 - .35 * star.mag,1.4,5.5)).map(pair).join("L")}Z"><title>${U.esc(starLabel(star))} · V = ${vmag(star.mag)}</title></path>`;
       }
     }
-    for (const row of [f,...near]) {
+    // 选中的是亮星：中心画瞄准框（星本身在亮星层里），不当伽马源画
+    if (isStar(f)) svg += `<g class="wb-sky-target"><title>${U.esc(f.name)} · V = ${vmag(f.mag)}</title><circle cx="${x}" cy="${y}" r="7"/><path d="M${x-13} ${y}h5M${x+8} ${y}h5M${x} ${y-13}v5M${x} ${y+8}v5"/></g>`;
+    for (const row of isStar(f) ? near : [f,...near]) {
       for (const shape of [row, ...nearbyParts(row)]) {
         const r = radiusFor(shape);
         if (r !== null && r > 0) {
@@ -9713,6 +9794,8 @@ const WBAtlas = (() => {
   };
   App.acts.wbAtlasPick = id => {
     if (exposureDialog?.open) exposureDialog.close();
+    // 亮星（id 以 star: 开头）：在“源与窗口 → 某一晚”里选中它
+    if (String(id).startsWith("star:")) { if (typeof WBWindows !== "undefined" && WBWindows.focusStar) WBWindows.focusStar(id); return; }
     if (App.state.route === "windows" && typeof WBWindows !== "undefined" && WBCatalog.get(id)) { WBWindows.focusSource(id); return; }
     const task = Data.task(id);
     if (task?.id === id && (typeof WBCatalog === "undefined" || !WBCatalog.get(id))) App.go("source/" + encodeURIComponent(id));
@@ -9895,6 +9978,8 @@ const WBStars = (() => {
     const name = typeof WBAtlas !== "undefined" ? WBAtlas.starName(s) : String(s.name || "").replace(/^\*+\s*/, ""), cn = CN[bayer(s)];
     return cn ? `${name} · ${cn}` : name;
   };
+  // 短名：有中文名用中文名（去掉括号里的俗名，如“织女一”），没有用星名（台站天空上写在瞄准框旁边）
+  const short = s => CN[bayer(s)]?.replace(/（.*）$/, "") || (typeof WBAtlas !== "undefined" ? WBAtlas.starName(s) : String(s.name || "").replace(/^\*+\s*/, ""));
   const deg = v => String(v).replace("-", "−") + "°";
   const preview = () => ({sun: COND.sun, zenith: COND.zenith, moon: COND.moon, moonMode: "up"});
 
@@ -9996,18 +10081,20 @@ const WBStars = (() => {
     const page = shown.slice(0, PAGE * state.page);
     const span = WBPolicy.bounds(date).map(t => U.hm(new Date(t).toISOString()));
     const plan = typeof WBManual !== "undefined" && WBManual.enabled();   // 公开版才有手排
+    const picked = typeof WBWindows !== "undefined" ? WBWindows.star : null;
     const info = [`条件：天顶角 ≤ ${COND.zenith}°；太阳低于 ${deg(COND.sun)}、月亮在地平线上时离月 ≥ ${COND.moon}°（这两项是占位）`, moonTrack(date)?.up?.length ? "时段条上灰蓝底是月亮在天上" : ""].filter(Boolean).join(" · ");
-    return head + controls + `<p class="note">${U.esc(info)}</p>
+    return head + controls + `<p class="note">${U.esc(info)} · 点星名选中它，下面的台站天空会标出它的位置和轨迹</p>
       ${shown.length ? `<div class="scroll-x win-table-wrap"><table class="win-table sii-table"><thead><tr><th>星</th><th class="num">V</th>
         <th class="win-trackcell">可见时段 <span class="muted" style="font-weight:400">${span.join("—")}</span>${axis(date)}</th>
         <th class="num">时长</th><th class="num" title="可见时段里天顶角最小（星最高）的时刻">最小天顶角</th><th class="num">最小离月</th>${plan ? "<th></th>" : ""}</tr></thead><tbody>
-        ${page.map(r => `<tr${r.geometry_min > 0 ? "" : ' class="sii-off"'}>
-          <th scope="row">${U.esc(label(r.star))}</th><td class="num">${U.n(r.star.mag, 2)}</td>
+        ${page.map(r => { const cls = [r.geometry_min > 0 ? "" : "sii-off", r.id === picked ? "sel" : ""].filter(Boolean).join(" ");
+          return `<tr class="click${cls ? " " + cls : ""}" data-sii-row="${U.esc(r.id)}">
+          <th scope="row"><button class="win-link" type="button" data-act="wbAtlasPick" data-arg="${U.esc(r.id)}"${r.id === picked ? ' aria-current="true"' : ""} title="选中它：台站天空标出位置，右边看这一晚的详情">${U.esc(label(r.star))}</button></th><td class="num">${U.n(r.star.mag, 2)}</td>
           <td class="win-trackcell">${track(r)}<span class="tiny muted num">${r.windows?.length ? U.esc(r.windows.map(w => U.span(w.start_utc, w.end_utc)).join("、")) : U.esc(r.blocking || "看不到")}</span></td>
           <td class="num">${r.geometry_min > 0 ? dur(r.geometry_min) : "—"}</td>
           <td class="num" title="可见时段里天顶角最小的时刻">${U.fin(r.best_zenith_deg) ? `${U.n(r.best_zenith_deg, 0)}° · ${U.hm(r.best_utc)}` : "—"}</td>
           <td class="num">${U.fin(r.min_moon_sep_deg) ? U.n(r.min_moon_sep_deg, 0) + "°" : "—"}</td>
-          ${plan ? `<td>${r.geometry_min > 0 ? `<button type="button" class="btn" data-act="mpAddStar" data-arg="${U.esc(r.id)}" title="放进上面“手排这一晚”的第一个空档">排入</button>` : ""}</td>` : ""}</tr>`).join("")}</tbody></table></div>` :
+          ${plan ? `<td>${r.geometry_min > 0 ? `<button type="button" class="btn" data-act="mpAddStar" data-arg="${U.esc(r.id)}" title="放进上面“手排这一晚”的第一个空档">排入</button>` : ""}</td>` : ""}</tr>`; }).join("")}</tbody></table></div>` :
         `<p class="note">V ≤ ${state.vmax} 的亮星这一晚都看不到。</p>`}
       <div class="win-pagination"><span class="muted">全天 V ≤ ${state.vmax} 共 ${state.total} 颗，这一晚能看 ${seen.length} 颗 · 页面计算，1 分钟步长</span><span class="win-grow"></span>
         ${page.length < shown.length ? `<button type="button" class="btn" data-act="siiMore">再显示 ${Math.min(PAGE, shown.length - page.length)} 颗</button>` : ""}</div>`;
@@ -10021,9 +10108,39 @@ const WBStars = (() => {
   // 给手排用：可见条件，和按 id 取一颗星（名字用表里同样的写法）
   function star(id) {
     const s = (WBAtlas.starRows() || []).find(x => x.id === id);
-    return s ? {id: s.id, name: label(s), ra_deg: s.ra_deg ?? s.ra, dec_deg: s.dec_deg ?? s.dec, kind: "star", mag: s.mag} : null;
+    return s ? {id: s.id, name: label(s), short: short(s), ra_deg: s.ra_deg ?? s.ra, dec_deg: s.dec_deg ?? s.dec, kind: "star", mag: s.mag} : null;
   }
-  return {card, COND, preview, star, moonTrack};
+
+  /* 右栏的星卡（“某一晚”里选中一颗亮星时，代替伽马源的源卡） */
+  function sheet(id, date) {
+    const s = (WBAtlas.starRows() || []).find(x => x.id === id);
+    if (!s || !WBPolicy.display()) return null;
+    const r = WBGeo.night(date, [s], preview(), false)[0];
+    if (!r) return null;
+    const cn = CN[bayer(s)], name = WBAtlas.starName(s), seen = r.geometry_min > 0;
+    const plan = typeof WBManual !== "undefined" && WBManual.enabled();
+    // 时分秒（赤经，秒到 0.1）/ 度分秒（赤纬，角秒取整）
+    const hms = (v, h) => { const k = h ? 10 : 1; let t = Math.round(Math.abs(h ? v / 15 : v) * 3600 * k);
+      const c = (t % (60 * k)) / k; t = Math.floor(t / (60 * k)); const b = t % 60, a = Math.floor(t / 60), p2 = x => String(x).padStart(2, "0");
+      return `${v < 0 ? "−" : h ? "" : "+"}${p2(a)}${h ? "h" : "°"}${p2(b)}${h ? "m" : "′"}${h ? c.toFixed(1).padStart(4, "0") : p2(c)}${h ? "s" : "″"}`; };
+    const ra = s.ra_deg ?? s.ra, dec = s.dec_deg ?? s.dec, day = `${+date.slice(5, 7)} 月 ${+date.slice(8)} 日`;
+    const [a, b] = WBPolicy.bounds(date), span = [a, b].map(t => U.hm(new Date(t).toISOString())).join("—");
+    return `<div class="win-side-h"><div class="t"><div class="eyebrow">亮星 · 恒星强度干涉用 · V ${U.n(s.mag, 2)}</div>
+        <h2>${U.esc(cn || name)}</h2>${cn ? `<div class="small muted">${U.esc(name)}</div>` : ""}
+        <div class="small muted num">赤经 ${U.n(ra, 3)}°（${hms(ra, true)}） · 赤纬 ${U.n(dec, 3)}°（${hms(dec, false)}）</div></div></div>
+      <div class="win-side-actions">${plan && seen ? `<button type="button" class="btn primary" data-act="mpAddStar" data-arg="${U.esc(s.id)}" title="放进“手排这一晚”的第一个空档">排入手排</button>` : ""}
+        <button type="button" class="btn" data-act="siiClear" title="右栏回到选中的伽马源">取消选择</button></div>
+      <div class="win-sec"><div class="card-h"><h3>${day}这一晚</h3><span class="note">${span}</span></div>
+        <div class="sii-sheet-track">${track(r)}${axis(date)}</div>
+        <p class="small num" style="margin:6px 0 0">${seen ? "能看 " + U.esc(r.windows.map(w => U.span(w.start_utc, w.end_utc)).join("、")) : U.esc("看不到：" + (r.blocking || "条件不满足"))}</p>
+        <dl class="win-kv3"><div><dt>能看</dt><dd>${seen ? dur(r.geometry_min) : "—"}</dd></div>
+          <div><dt>最小天顶角</dt><dd>${U.fin(r.best_zenith_deg) ? `${U.n(r.best_zenith_deg, 0)}°<small> ${U.hm(r.best_utc)}</small>` : "—"}</dd></div>
+          <div><dt>最小离月</dt><dd>${U.fin(r.min_moon_sep_deg) ? U.n(r.min_moon_sep_deg, 0) + "°" : "—"}</dd></div></dl>
+        <p class="note">条件：天顶角 ≤ ${COND.zenith}°；太阳低于 ${deg(COND.sun)}、月亮在地平线上时离月 ≥ ${COND.moon}°（这两项是占位），月光下也算能看。${moonTrack(date)?.up?.length ? "时段条上灰蓝底是月亮在天上。" : ""}</p>
+        <p class="note">下面的台站天空用瞄准框标出它、虚线画能看的轨迹，邻近源图以它为中心。点任何一个伽马源，右栏就切回伽马源。</p></div>`;
+  }
+  App.acts.siiClear = () => { if (typeof WBWindows !== "undefined") WBWindows.focusStar(null); };
+  return {card, COND, preview, star, moonTrack, label, short, sheet};
 })();
 
 /* ==== 57-nightsky.js ==== */
