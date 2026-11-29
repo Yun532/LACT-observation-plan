@@ -416,12 +416,14 @@ input.hm{width:92px;padding:4px 6px;border:1px solid var(--border2);border-radiu
 .mini-select{font:inherit;font-size:11.5px;color:var(--ink2);background:none;border:0;padding:1px 2px;cursor:pointer}
 
 /* 公开版：没有源表、当夜等页面，指向这些页面的按钮和链接都不显示 */
-/* 公开版：只读。改计划、导出给控制中心、操作人、审批、补空加入源表等按钮，以及指向源表、回报、审核的链接都不显示 */
-.is-public [data-act="wbAddSource"],.is-public a[href^="#inputs"],.is-public a[href^="#report"],.is-public a[href^="#audit"],.is-public .top-more,
+/* 公开版：只读。改计划、导出给控制中心、操作人、审批、补空加入源表等按钮，以及指向源表、审核的链接都不显示（11-29 起回报与账本公开，链接保留） */
+.is-public [data-act="wbAddSource"],.is-public a[href^="#inputs"],.is-public a[href^="#audit"],.is-public .top-more,
 .is-public [data-act="wbCatMode"][data-arg="bulk"],.is-public [data-act^="te"],.is-public [data-act="exportPointing"],
 .is-public [data-act="previewRemainingNight"],.is-public [data-act="discardRemainingNight"],.is-public [data-act="confirmRemainingNight"],
 .is-public [data-act="tnFillerFetch"],.is-public [data-act="tnFillerAdd"],.is-public [data-act="yrFillerMonth"],
 .is-public [data-act="alAction"],.is-public [data-act="alRevoke"],.is-public [data-act="alRefresh"],.is-public .seg:has([data-act="tnMode"]){display:none!important}
+/* 公开版手机宽：导航多了“回报与账本”，分隔线两边收窄，五项在 390 px 内放得下 */
+@media (max-width:480px){.is-public .nav .sep{margin:0 4px}}
 .nav-tag{align-self:center;font-size:11px;color:var(--muted);border:1px dashed var(--border2);border-radius:999px;padding:1px 7px;margin-inline-end:2px}
 .pub-banner{display:flex;align-items:flex-start;gap:8px;margin:0 0 14px;padding:8px 12px;border:1px dashed var(--border2);border-radius:10px;background:var(--sunk);font-size:12.5px;color:var(--ink2);line-height:1.6}
 .pub-banner .pill{flex:none}
@@ -3246,7 +3248,7 @@ const Shell = {
     const night = ex && App.nightly() ? Shell.nightControls(Data.ws(), true) : null;
     return `
       <div class="brand"><b>LACT <span class="brand-long">观测规划台</span></b><span class="small muted brand-status">公开版</span></div>
-      <nav class="nav" aria-label="页面导航">${link("windows", "源与窗口")}${ex ? `<span class="sep" aria-hidden="true"></span><span class="nav-tag" title="下面三页是排班程序的模拟示例">示例</span>${link("year", "全年")}${link("tonight", "当夜")}${link("alert", "告警")}` : ""}</nav>
+      <nav class="nav" aria-label="页面导航">${link("windows", "源与窗口")}${ex ? `<span class="sep" aria-hidden="true"></span><span class="nav-tag" title="后面几页是排班程序的模拟示例">示例</span>${link("year", "全年")}${link("tonight", "当夜")}${link("alert", "告警")}<span class="sep" aria-hidden="true"></span>${link("report", "回报与账本")}` : ""}</nav>
       <div class="top-right">
         ${night ? night[0] + night[1] : ""}
         <button type="button" class="chip" data-act="drawer" data-arg="about">数据与说明</button>
@@ -3270,7 +3272,7 @@ const Shell = {
       <div class="card-h"><h2>数据与说明</h2><button class="btn" data-act="drawer">关闭</button></div>
       <section class="about"><h3>这是什么</h3>
         <p>LACT 台址在四川稻城（北纬 ${n(site.lat_deg, 4)}°、东经 ${n(site.lon_deg, 4)}°、海拔 ${n(site.height_m)} m）。这是 LACT的公开观测规划工具：查公开目录里的源每个月、每一晚在台址能看多久，看它们在天上的分布和某一晚的天空。</p>
-        <p>这里只有几何与观测条件的计算，不含排班结果、观测记录或内部目录。</p></section>
+        <p>${globalThis.LACT_PUBLIC_EXAMPLE ? "“源与窗口”只有几何与观测条件的计算；示例页里的排班结果和回报都是模拟的。这里没有真实的观测记录，也没有内部目录。" : "这里只有几何与观测条件的计算，不含排班结果、观测记录或内部目录。"}</p></section>
       <section class="about"><h3>目录</h3><ul>
         <li><a href="https://tevcat.org/" target="_blank" rel="noopener">TeVCat</a> 公开目录（Wakely &amp; Horan 2008）</li>
         <li>第一 LHAASO 目录 1LHAASO（Cao et al. 2024, ApJS 271, 25）</li>
@@ -3285,7 +3287,7 @@ const Shell = {
         <li>观测夜按北京时间 18:00 到次日 08:00 归日</li></ul>
         <p class="note">参数来自已发表的 LACT 文献（如 Chinese Physics C 50, 075001, 2026）和项目登记表，可能随性能更新而调整。</p></section>
       ${globalThis.LACT_PUBLIC_EXAMPLE ? `<section class="about"><h3>示例页</h3>
-        <p>“全年”“当夜”“告警”三页展示 LACT 排班程序怎样排一个月：每夜的计划、两组和全阵的切换、延展源拼接、GRB 等告警插入后原计划怎样被替换。数据是模拟的：${U.esc(globalThis.LACT_PUBLIC_EXAMPLE.note)}</p>
+        <p>“全年”“当夜”“告警”“回报与账本”四页展示 LACT 排班程序怎样排一个月：每夜的计划、两组和全阵的切换、延展源拼接、GRB 等告警插入后原计划怎样被替换，以及模拟执行后的逐段回报、累计视场覆盖和账本。数据是模拟的：${U.esc(globalThis.LACT_PUBLIC_EXAMPLE.note)}</p>
         <p>“源与窗口 → 某一晚”里可以自己手排一晚并导出（演示用，只检查几何条件和时间冲突）。旧版观测规划台仍可在 <a href="plan.html">plan.html</a> 打开。</p></section>` : ""}
       <section class="about"><h3>计算</h3>
         <p>天文计算用 Astronomy Engine 2.1.19（MIT 许可），含岁差与章动，不含大气折射。2026、2027 年公开目录的窗口是预先算好的（与排班程序同一口径，1 分钟取样）；其他源在浏览器里现算。</p></section>`;
@@ -5386,6 +5388,221 @@ App.screens.source = {
       <div style="display:flex;gap:3px;align-items:flex-end">${bars}</div><div style="display:flex;justify-content:space-between" class="tiny muted"><span>0°</span><span>50°</span><span>70°</span></div></section>`;
   }
 };
+
+/* ==== 46-report.js ==== */
+"use strict";
+/* 回报与账本：夜后回报逐 run 对计划；导入账本；账本已接受量。 */
+const RP = {
+  rows(w){
+    const T = w.tonight, reps = ((w.reports && w.reports.reports) || []).slice();
+    // 回报现在是一条访问（及其修订）一行；计划的 run 带 run_id 且回报按 run 给出时，改按 run 对应
+    const runIds = new Set(); for (const v of (T && T.visits) || []) for (const r of v.runs || []) if (r.run_id) runIds.add(r.run_id);
+    const replay=Data.isReplay(w), byRun = replay || reps.some(x => runIds.has(x.run_id));
+    const weatherSkipped=new Set(w.reports?.skipped_run_ids || w.meta?.replay?.skipped_run_ids || []);
+    const weatherShortened=new Set(w.reports?.shortened_run_ids || w.meta?.replay?.shortened_run_ids || []);
+    const weatherLosses=new Set(ReplayToo.weatherLosses(w, T).map(r => r.run_id).filter(Boolean));
+    const plan = [];
+    for (const v of (T && T.visits) || []) for (const r of (byRun && v.runs && v.runs.length ? v.runs : [v])) plan.push({v, r, run_id: byRun ? r.run_id : (v.run_id || null)});
+    const used = new Set(), out = [];
+    // 同一 run 有多次修订时取最新
+    const latest = new Map();
+    for (const x of reps) { const k = x.run_id || x.visit_id; const o = latest.get(k); if (!o || (x.revision || 0) >= (o.revision || 0)) latest.set(k, x); }
+    const list = [...latest.values()];
+    for (const p of plan) {
+      const m = list.find(x => !used.has(x) && (replay ? x.plan_id === T.plan_id && x.run_id === p.run_id :
+        (p.run_id && x.run_id === p.run_id) || x.run_id === T.plan_id + ":" + p.v.visit_id ||
+        (x.visit_id === p.v.visit_id && (!x.start_utc || Math.abs(U.ms(x.start_utc) - U.ms(p.r.start_utc)) < 3600e3))));
+      if (m) used.add(m);
+      const weather = weatherLosses.has(p.run_id);
+      out.push({plan:p,rep:m || null,weatherSkipped:replay&&(weatherSkipped.has(p.run_id)||weather&&!m),
+        weatherShortened:replay&&(weatherShortened.has(p.run_id)||weather&&!!m)});
+    }
+    for (const x of list) if (!used.has(x)) out.push({plan: null, rep: x});
+    return out;
+  },
+  gti(rep){ if (!rep || !Array.isArray(rep.gti)) return null; return rep.gti.reduce((a, g) => a + (U.ms(g[1]) - U.ms(g[0])) / 6e4, 0); },
+  status(row){
+    const {plan, rep} = row;
+    if (!rep) return {k:"none",l:row.weatherSkipped?"模拟天气停观":"没有回报",c:row.weatherSkipped?"warn":"muted"};
+    if (!plan) return {k: "extra", l: "计划外", c: "warn"};
+    if (row.weatherShortened) return {k:"part",l:"模拟天气缩短",c:"warn"};
+    const g = RP.gti(rep), pm = U.mins(plan.r.start_utc, plan.r.end_utc);
+    if (rep.quality && !/good|ok|pass/i.test(rep.quality)) return {k: "bad", l: "质量 " + rep.quality, c: "danger"};
+    if (g == null) return {k: "unknown", l: "GTI 未知", c: "warn"};
+    if (g < pm * .8) return {k: "part", l: "部分完成", c: "warn"};
+    return {k: "ok", l: "完成", c: "ok"};
+  },
+  // 默认只列有问题的段（回放夜也一样）；全部正常时一行带过
+  showAll(w){ return App.state.rpAll === true; },
+  // 账本里别的夜的告警（如在 11/26 看 11/11 的 GRB）：读入它所在那一夜（按回报的 plan_id 取日期），好写出正式名
+  loadAlertNights(ids, L, w){
+    const reps = Object.values(L?.reports || {}), want = new Set();
+    for (const id of ids) {
+      if (!/^alert_/.test(id) || Data.task(id, w) || Data.list.some(v => v.loaded && Data.task(id, v))) continue;
+      const r = reps.find(x => String(x?.task_id || x?.target_id || "").split(":")[0] === id);
+      const d = /^lact-(\d{4}-\d{2}-\d{2})-/.exec(r?.plan_id || "")?.[1];
+      const free = x => x.meta?.date === d && x.caseFile && !x.loaded && !x.loading && !x.error;
+      const v = d && (Data.list.find(x => free(x) && x.meta?.preferred !== false) || Data.list.find(free));
+      if (v) want.add(v);
+    }
+    if (want.size) setTimeout(() => want.forEach(v => Data.loadCase(v)), 0);
+  },
+};
+
+App.screens.report = {
+  title: "回报与账本",
+  mount(){ WBAtlas.mountReportExposure(); },
+  render(){
+    const w = Data.ws(), T = w && w.tonight;
+    const replay=Data.isReplay(w), meta=w?.meta?.replay;
+    // 回放批次（公开版示例也是）里都是模拟的，还没执行的夜也写“模拟”
+    const head = `<div class="head"><div class="t"><h1>${replay || Data.replayView ? "模拟回报与账本" : "回报与账本"}</h1></div>
+      ${replay?`<button class="btn" type="button" data-act="openPlan" data-arg="${U.esc(w.id)}">查看本夜计划</button>`:T && !Data.replayView ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn" style="cursor:pointer">打开回报文件<input type="file" id="rp-file" accept=".json" class="hidden"></label>
+      ${w.reports ? `<button class="btn primary" data-act="rpImport">${Data.server.on ? "导入账本" : "导入账本的命令"}</button>` : ""}</div>` : ""}</div>
+      ${w?.planCorrection ? "" : Shell.replayNote(w)}
+      ${App.flash ? `<div class="missing" style="margin-bottom:14px">${App.flash}</div>` : ""}`;
+    const coverage=WBAtlas.reportExposureMarkup();
+    // 这一夜的计划后来更新过、新计划还没有模拟执行：不显示旧计划的逐段回报，只留累计曝光和账本（11-24）
+    if (w?.planCorrection) return head + coverage + `<section class="card" data-replay-archived-report><div class="empty slim">这一夜的计划已更新，还没有重新模拟执行，所以暂无逐段回报。上面的累计曝光和下面的账本仍是更新前的结果。</div></section>`
+      + `<div class="row" style="margin-top:20px"><section class="card grow" aria-labelledby="lg-h"><div class="card-h"><h2 id="lg-h">模拟账本</h2></div>${App.screens.report.ledger(w)}</section></div>`;
+    if (!T) return head + `<div class="card empty" style="margin-bottom:20px">${U.esc(Data.night())} 这一夜没有回报。${Shell.nightChips("有计划或回放的夜：")}</div>` + coverage;
+    const rows = RP.rows(w), has = !!w.reports;
+    const cnt = k => rows.filter(r => RP.status(r).k === k).length;
+    const planMin = U.sum(rows.filter(r => r.plan), r => U.mins(r.plan.r.start_utc, r.plan.r.end_utc));
+    const gtiMin = U.sum(rows, r => RP.gti(r.rep));
+    const live = rows.filter(r => r.rep && U.fin(r.rep.livetime_fraction));
+    const kpi = (l, v, sub) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div>`;
+    return head + coverage + (has ? `<section class="kpis">
+        ${replay && U.fin(meta.planned_on_union_min)?kpi("计划观测 · 墙钟并集", U.n(meta.planned_on_union_min,1) + "<small> min</small>"):""}
+        ${replay && U.fin(meta.simulated_on_union_min)?kpi("模拟执行 · 墙钟并集", U.n(meta.simulated_on_union_min,1) + "<small> min</small>"):""}
+        ${kpi("计划段数", rows.filter(r => r.plan).length, U.n(planMin) + (replay?" 组·min":" min"))}
+        ${kpi("完成", cnt("ok"), cnt("part") ? `<span class="warn">部分完成 ${cnt("part")}</span>` : "")}
+        ${kpi("没有回报", cnt("none"), cnt("extra") ? `<span class="warn">计划外 ${cnt("extra")}</span>` : "")}
+        ${kpi("GTI 合计", U.n(gtiMin) + `<small> ${replay?"组·min":"min"}</small>`, planMin ? "计划的 " + U.pct(gtiMin / planMin) : "")}
+        ${kpi("平均活时间", live.length ? U.pct(U.sum(live, r => r.rep.livetime_fraction) / live.length, 1) : "—", (cnt("bad") ? `<span class="danger">质量不合格 ${cnt("bad")}</span>` : ""))}
+      </section>
+      <section class="card" aria-labelledby="pa-h"><div class="card-h"><h2 id="pa-h">${replay?"计划与模拟执行":"计划对实际"}</h2><div class="legend"><span><i class="key" style="background:var(--card);box-shadow:inset 0 0 0 1.5px var(--ink2)"></i>计划</span><span><i class="key" style="background:var(--ink2)"></i>${replay?"模拟 GTI（源色）":"实际（源色）"}</span>${replay&&meta.closure_utc?'<span><i class="key" style="background:var(--warn-soft)"></i>天气停观</span>':""}</div></div>
+        ${App.screens.report.lanes(w, T, rows)}</section>
+      <section class="card" style="margin-top:20px" aria-labelledby="rr-h"><div class="card-h"><h2 id="rr-h">逐段对照</h2><span class="small muted">${replay?"按计划和 run 编号对应":"按 run_id 对应；没有 run_id 时按访问号"}</span></div>
+        ${App.screens.report.table(w, rows)}
+        ${!rows.some(r => r.plan && r.plan.run_id) ? `<div style="margin-top:12px">${missing("计划里的 run_id（计划、指向表、回报共用）", "B4；现在按 visit_id 对应")}</div>` : ""}</section>`
+      : `<section class="card"><div class="empty slim">${replay?"本夜回放没有保存模拟回报。": Data.replayView ? U.esc(w.meta?.no_report_note || "本夜暂无观测回报。") : '这一版还没有回报。<br>夜后把回报文件（lact-run-report，可由 <span class="mono">tools.reports_from_csv</span> 从 CSV 转换）用右上角“打开回报文件”读进来。'}${App.screens.report.otherVersion(w)}</div></section>`)
+      + `<div class="row" style="margin-top:20px"><section class="card grow" aria-labelledby="lg-h"><div class="card-h"><h2 id="lg-h">${replay || Data.replayView ? "模拟账本" : "账本"}</h2>${Data.server.on && !replay ? `<button class="btn" data-act="rpLedger">刷新</button>` : ""}</div>${App.screens.report.ledger(w)}</section>
+        ${replay?"":App.screens.report.sims()}</div>`;
+  },
+  // 这一版没有回报、同一夜的另一版有（多半是回放）时，给一个直接切过去的入口
+  otherVersion(w){
+    return "";   // 每一夜只显示一版，不再给“同一夜另有”的切换（11-24）
+    if (Data.replayView) return "";
+    const other = Data.nightVersions().filter(v => v !== w && (v.reports || Data.isReplay(v)));
+    if (!other.length) return "";
+    return `<div class="night-chips"><span class="small muted">同一夜另有：</span>${other.map(v =>
+      `<button type="button" class="chip" data-act="nightVersion" data-arg="${U.esc(v.id)}">${Data.isReplay(v) ? '回放版 <span class="pill sim">模拟</span>' : "有回报的版本"}</button>`).join("")}</div>`;
+  },
+  lanes(w, T, rows){
+    const m = Geom.night(w); if (!m) return "";
+    const replay=Data.isReplay(w), closed=w.meta?.replay?.closure_utc;
+    const bounds=(a,b)=>[TN.pct(m,U.ms(a)),TN.pct(m,U.ms(b))];
+    const shade=replay&&Array.isArray(closed)&&closed.length===2&&closed.every(t=>U.ms(t)!=null)
+      ? (()=>{ const [a,b]=bounds(...closed); return `<i data-rp-weather-block style="position:absolute;inset-block:0;left:${a}%;width:${Math.max(0,b-a)}%;background:var(--warn-soft)" title="模拟天气停观 ${U.span(...closed)}"></i>`; })() : "";
+    const lane = g => {
+      const pl = rows.filter(r => r.plan && r.plan.v.group === g).map(r => { const l = TN.pct(m, U.ms(r.plan.r.start_utc)), wd = TN.pct(m, U.ms(r.plan.r.end_utc)) - l;
+        return `<div style="position:absolute;top:3px;height:15px;left:${l}%;width:${Math.max(.3, wd)}%;border:1.5px solid ${Data.color(r.plan.v.task_id, w)};border-radius:4px;box-sizing:border-box" title="计划 ${U.esc(Data.name(r.plan.v.target_id || r.plan.v.task_id, w))} ${U.span(r.plan.r.start_utc, r.plan.r.end_utc)}"></div>`; }).join("");
+      const ac = rows.filter(r => r.rep && r.rep.group === g).flatMap(r => {
+        const x=r.rep, st=RP.status(r), intervals=replay?(x.gti || []):[[x.start_utc,x.end_utc]];
+        return intervals.map(([start,end])=>{
+          const [l,b]=bounds(start,end);
+          return `<div ${replay?"data-rp-simulated-gti":""} style="position:absolute;bottom:3px;height:15px;left:${l}%;width:${Math.max(replay?0:.3,b-l)}%;background:${Data.color(x.task_id,w)};border-radius:4px;${st.k === "part" || st.k === "bad" ? "opacity:.5;" : ""}${st.k === "extra" ? "outline:2px dashed var(--warn);" : ""}" title="${replay?"模拟 GTI":"实际"} ${U.esc(Data.name(x.target_id || x.task_id,w))} ${U.span(start,end)} · ${st.l}"></div>`;
+        });
+      }).join("");
+      return `<div class="lbl"><b>${g}</b><div>计划 / ${replay?"模拟":"实际"}</div></div><div class="lane" style="height:40px">${shade}${pl}${ac}</div>`;
+    };
+    const ticks = []; for (let t = m.x0; t <= m.x1; t += 3600e3) ticks.push(t);
+    return `<div class="scroll-x"><div class="lanes" style="min-width:720px">${GROUPS.map(lane).join("")}<div></div><div style="position:relative;height:16px" class="tiny muted num">${ticks.map(t => `<span style="position:absolute;left:${TN.pct(m, t)}%;transform:translateX(-50%)">${U.hm(t)}</span>`).join("")}</div></div></div>`;
+  },
+  table(w, rows){
+    const replay=Data.isReplay(w), all=RP.showAll(w), sorted=rows.sort(U.by(r=>U.ms((r.plan?r.plan.r:r.rep).start_utc)));
+    const shown = all ? sorted : sorted.filter(r => RP.status(r).k !== "ok").slice(0, 30);
+    const body = shown.map(r => {
+      const p = r.plan, x = r.rep, st = RP.status(r), v = p ? p.v : x;
+      const ds = p && x ? (U.ms(x.start_utc) - U.ms(p.r.start_utc)) / 6e4 : null;
+      const miss = p && x ? TE.memOf(p.v).filter(id => !(x.members || []).includes(id)) : [];
+      return `<tr title="run 编号 ${U.esc((x && x.run_id) || (p && p.run_id) || v.visit_id)}"><td style="white-space:nowrap"><i class="dot" style="background:${Data.color(v.task_id, w)}"></i>${U.esc(Data.name(v.target_id || v.task_id, w))}</td>
+        <td>${v.group}</td><td class="num">${p ? U.span(p.r.start_utc, p.r.end_utc) : "—"}</td><td class="num">${x ? U.span(x.start_utc, x.end_utc) : "—"}</td>
+        <td class="n">${ds == null ? "—" : (ds > 0 ? "+" : "") + U.n(ds, 1)}</td>
+        <td class="n">${x ? U.n(RP.gti(x), 1) : "—"}</td><td class="n">${x && U.fin(x.livetime_fraction) ? U.pct(x.livetime_fraction, 0) : "—"}</td>
+        <td class="small">${miss.length ? `<span class="warn">缺 ${miss.join("、")}</span>` : x ? "齐" : ""}</td>
+        <td><span class="${st.c}">${U.esc(st.l)}</span>${x && x.revision ? ` <span class="tag">修订 ${x.revision}</span>` : ""}${x && !replay && (x.simulation === true || /SIMULATED/i.test(JSON.stringify(x.quality || "") + (x.notes || ""))) ? " " + simTag() : ""}</td></tr>`;
+    }).join("");
+    const okCount = sorted.filter(r => RP.status(r).k === "ok").length;
+    if (!all && !shown.length) return `<p class="rp-allok"><span class="vmark ok" aria-hidden="true">✓</span><b>${rows.length} 段全部完成</b><span class="muted">没有缺报、部分完成或质量问题</span><a href="#" data-act="rpAll">逐段列出</a></p>`;
+    return `<div class="scroll-x"><table class="t"><thead><tr><th>源</th><th>组</th><th>计划</th><th>${replay?"模拟执行":"实际"}</th><th class="n">开始偏差 min</th><th class="n">GTI min</th><th class="n">活时间</th><th>成员</th><th>判定</th></tr></thead><tbody>${body}</tbody></table></div>
+      <p class="note">${all ? `显示全部 ${rows.length} 段 · <a href="#" data-act="rpAll">只看有问题的</a>` : `只列有问题的 ${shown.length} 段；另有 ${okCount} 段正常完成 · <a href="#" data-act="rpAll">显示全部</a>`} · run 编号在每行的悬停提示里</p>`;
+  },
+  ledger(w){
+    const replay=Data.isReplay(w), simulationLedger = replay || !!Data.replayView;
+    const L=simulationLedger ? w.ledger : Data.server.ledger;
+    if(simulationLedger&&!L)return '<p class="note">本夜回放保存了逐段模拟回报。</p>';
+    if (!simulationLedger&&!Data.server.on) return missing("账本已接受量", "离线时看不到账本；连上本机工作台后显示 GET /api/ledger") + `<p class="note">导入账本的命令：<span class="mono">python -m lact_scheduler feedback --result 当夜结果.json --reports 回报.json --ledger ledger.json</span></p>`;
+    if (!L) return `<p class="note">点“刷新”读账本。</p>`;
+    if (!simulationLedger&&!L.exists) return `<p class="note">工作台还没有账本。</p>`;
+    const tasks = Data.tasks(w), acc = L.accepted || {};
+    const ids = U.uniq(Object.keys(acc).map(k => k.split(":")[0]));
+    RP.loadAlertNights(ids, L, w);
+    const rows = ids.map(id => { const t = Data.task(id, w) || Data.list.filter(v => v !== w && v.loaded).map(v => Data.task(id, v)).find(Boolean) || {id, color: "#8C948F"}; const v = U.sum(Object.keys(acc).filter(k => k.split(":")[0] === id), k => acc[k]); const ap = t.approved_min;
+      return `<tr><td><i class="dot" style="background:${t.color}"></i>${U.esc(t.name || Data.name(id, w))}</td><td class="n">${U.h(v)}</td><td class="n">${U.h(ap)}</td><td style="min-width:140px">${ap ? `<div style="height:8px;background:var(--sunk2);border-radius:4px;overflow:hidden"><i style="display:block;height:100%;width:${U.clamp(v / ap, 0, 1) * 100}%;background:${t.color}"></i></div>` : ""}</td></tr>`; }).join("");
+    const label=simulationLedger?`${replay ? "截至本夜" : "排班前"} · ${Object.keys(L.reports || {}).length} 条模拟回报`:
+      `${L.reports_count} 条回报 · 第 ${L.generation ?? "—"} 代${L.unknown_count ? ` · <span class="warn">${L.unknown_count} 条科学量未知</span>` : ""} · <a href="/api/ledger/download">下载账本</a>`;
+    return `<p class="small muted" style="margin-top:0">${label}</p>
+      ${rows ? `<div class="scroll-x"><table class="t"><thead><tr><th>源</th><th class="n">已接受 h</th><th class="n">批准 h</th><th>进度</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="note">账本里还没有已接受量。</p>'}
+      ${tasks.length ? "" : ""}`;
+  },
+  sims(){
+    const sims = Data.seasons; if (!sims.length) return "";
+    return `<section class="card side"><div class="card-h"><h2>整季模拟 ${simTag()}</h2></div>
+      <table class="t"><thead><tr><th>模拟</th><th class="n">夜</th><th class="n">晴夜</th><th class="n">完成</th></tr></thead><tbody>${sims.map(s => `<tr><td>${U.esc(s.label.replace("整季模拟 · ", ""))}<div class="tiny muted">${U.esc(s.summary.start)} — ${U.esc(s.summary.end)}</div></td><td class="n">${s.summary.nights ?? "—"}</td><td class="n">${s.summary.clear_nights ?? "—"}</td><td class="n">${(s.summary.tasks || []).filter(t => t.complete || t.completion >= 1).length} / ${(s.summary.tasks || []).length}</td></tr>`).join("")}</tbody></table>
+      <p class="note">不是真实观测，只用来看全年账在一季里怎样变化。</p></section>`;
+  }
+};
+App.acts.rpAll = () => { App.state.rpAll = !RP.showAll(Data.ws()); keepY(App.render); };
+App.acts.rpLedger = async () => { if (Data.isReplay()) return; try { Data.server.ledger = await Data.api("/api/ledger"); } catch (e) { App.flash = "读不到账本：" + U.esc(e.message); } keepY(App.render); };
+App.acts.rpImport = async () => {
+  const w = Data.ws(), T = w?.tonight;
+  if (!T || Data.isReplay(w)) return;
+  if (!Data.server.on) return App.toast(`在仓库根目录运行：<span class="mono">python -m lact_scheduler feedback --result 当夜结果.json --reports 回报.json --ledger ledger.json --as-of ${U.esc(T.dark_utc ? T.dark_utc[1] : "YYYY-MM-DDTHH:MM:SSZ")}</span>`);
+  if (App.needOperator()) return;
+  try {
+    const body = {action: "feedback", reports: w.reports, operator: App.state.operator};
+    if (w.ver) body.source_plan_id = T.plan_id; else if (w.job) body.source_job = w.job.id; else body.source_plan_id = T.plan_id;
+    const r = await Data.api("/api/jobs", body); const job = r.job || r;
+    App.toast("已提交导入账本（作业 " + U.esc(job.id) + "），审核通过后会刷新累计覆盖。");
+    const check = async () => {
+      try {
+        const current=await Data.api("/api/jobs/"+encodeURIComponent(job.id));
+        if (["queued","running"].includes(current.status)) { setTimeout(check,3000); return; }
+        if (current.status==="succeeded") {
+          Data.server.ledger=await Data.api("/api/ledger");
+          if(App.state.route==="report")App.toast("回报已审核入账，正在读取累计覆盖。");
+        } else if(App.state.route==="report")App.toast("回报未入账 · "+U.esc(current.error || current.status));
+      } catch(e){ if(App.state.route==="report")App.toast("读取回报作业状态失败 · "+U.esc(e.message)); }
+    };
+    setTimeout(check,1000);
+  } catch (e) { App.toast("没能导入：" + U.esc(e.message)); }
+};
+document.addEventListener("change", async ev => {
+  if (!ev.target || ev.target.id !== "rp-file" || !ev.target.files.length) return;
+  const w = Data.ws();
+  if (!w?.tonight || Data.isReplay(w)) return;
+  try {
+    let doc = JSON.parse(await ev.target.files[0].text());
+    if (Array.isArray(doc)) doc = {schema: "lact-run-report", interface_version: "v1", reports: doc};
+    if (!Array.isArray(doc.reports)) { if (doc.schema === "lact-run-report" && doc.run_id) doc = {schema: "lact-run-report", interface_version: "v1", reports: [doc]}; else throw new Error("不是回报文件（缺 reports）"); }
+    const other = doc.reports.filter(r => w.tonight && r.plan_id && r.plan_id !== w.tonight.plan_id).length;
+    w.reports = doc; (w.files = w.files || []).push({name: ev.target.files[0].name, kind: "reports"});
+    App.flash = `已读入 ${doc.reports.length} 条回报。` + (other ? `<b class="warn">其中 ${other} 条的 plan_id 不是当前这一版。</b>` : "");
+  } catch (e) { App.flash = "读不了：" + U.esc(e.message); }
+  keepY(App.render);
+});
 
 /* ==== 47-alert.js ==== */
 "use strict";
