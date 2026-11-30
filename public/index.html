@@ -673,16 +673,14 @@ input.hm{width:92px;padding:4px 6px;border:1px solid var(--border2);border-radiu
 .blk.replay-ghost:not(.wx),.key.replay-ghost-key:not(.wx){background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--source-color) 60%,transparent) 0 1.5px,transparent 1.5px 5px),color-mix(in srgb,var(--source-color) var(--ghost-fill),var(--sunk))}
 
 /* 公开版手排的转台部分（11-30 起按网站配色重排：跟踪用源色，转动灰色，禁行区用网站的浅红，停车位用主色） */
-.tt-sec{margin-top:16px;padding-top:12px;border-top:1px solid var(--rule)}
 .tt-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:4px}
-.tt-head h3{font-size:14px;margin:0}
 .tt-align{display:inline-flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);margin-left:auto}
 .tt-align select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--border2);border-radius:6px;padding:2px 5px}
 .tt-status{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:12.5px;color:var(--ink2);margin:4px 0 12px;font-variant-numeric:tabular-nums}
 .tt-status.is-bad{color:var(--danger)}
-.tt-grid2{display:grid;grid-template-columns:minmax(230px,290px) minmax(0,1fr);gap:16px 28px;align-items:start}
-.tt-grid2>div{min-width:0}
-@media (max-width:760px){.tt-grid2{grid-template-columns:minmax(0,1fr)}}
+.tt-workbench{display:grid;gap:14px;min-width:0}
+.tt-panel{min-width:0;container-type:inline-size}
+.tt-panel .tt-skybox{margin:10px 0 14px}
 
 /* 全天图 */
 .tt-sky{display:block;width:100%;max-width:290px;height:auto;margin:0 auto;touch-action:pan-y}
@@ -727,6 +725,7 @@ table.t.tt-tbl td{vertical-align:top}
 .tt-details{margin:10px 0 2px}
 .tt-details summary{cursor:pointer;font-size:12px;font-weight:600;width:max-content;color:var(--ink2)}
 .tt-va-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 22px}
+.win-side .tt-va-grid{grid-template-columns:minmax(0,1fr)}
 @media (max-width:760px){.tt-va-grid{grid-template-columns:minmax(0,1fr)}}
 .tt-va-fig{margin:0}
 .tt-va-fig figcaption{font-size:12px;font-weight:600;margin:4px 0 0}
@@ -743,8 +742,8 @@ table.t.tt-tbl td{vertical-align:top}
 /* 导出按钮：转台 ZIP 是主按钮，清空放最右 */
 .mp-actions .mp-clear{margin-left:auto;color:var(--muted)}
 
-/* 手机：调整表每行两层（时间、类型、少跟 / 说明） */
-@media (max-width:600px){
+/* 右栏和手机：调整表每行两层（时间、类型、少跟 / 说明） */
+@container (max-width:600px){
   table.t.tt-tbl{table-layout:auto}
   table.t.tt-tbl colgroup,table.t.tt-tbl thead{display:none}
   table.t.tt-tbl,table.t.tt-tbl tbody{display:block;width:100%}
@@ -755,8 +754,8 @@ table.t.tt-tbl td{vertical-align:top}
   table.t.tt-tbl .tt-c-loss{grid-column:4;grid-row:1;text-align:end}
   table.t.tt-tbl .tt-c-why{grid-column:1/-1;grid-row:2;color:var(--muted);font-size:11.5px}
   table.t.tt-tbl .tt-loss-minutes::after{content:" 分钟"}
-  .tt-align{margin-left:0}
 }
+@media (max-width:600px){.tt-align{margin-left:0}}
 
 /* —— 源与窗口 —— */
 .win-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:14px}
@@ -765,6 +764,9 @@ table.t.tt-tbl td{vertical-align:top}
 .win-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);gap:20px;align-items:start}
 .win-main{min-width:0}
 .win-side{position:sticky;top:64px;max-height:calc(100vh - 84px);overflow-y:auto;padding:16px 18px;scrollbar-width:thin}
+.win-side-tabs{position:sticky;top:-16px;z-index:2;display:flex;gap:6px;margin:-16px -18px 12px;padding:12px 18px 8px;background:var(--card);border-bottom:1px solid var(--rule)}
+.win-side-tabs .btn{padding:4px 10px;border-radius:999px;font-size:12px;color:var(--muted)}
+.win-side-tabs .btn[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
 .win-side-empty{padding:28px 6px;text-align:center;color:var(--ink2)}
 .win-side-empty .note{margin-top:6px}
 .win-side-h{display:flex;gap:10px;align-items:flex-start}
@@ -7480,6 +7482,7 @@ const WBWindows = (() => {
     monthBasis: null, annualBusy: false, monthBusy: false, nightBusy: false,
     preferences: U.store.get("window-preferences", {}),
     tab: U.store.get("window-tab", "year"), monthFor: null, nightFor: null, more: false,
+    sidebar: null,
     zen: null, zenFor: null, zenBusy: false, zenScope: U.store.get("window-zen-scope", "month"),
   };
   const size = 20; // display pagination
@@ -7498,6 +7501,12 @@ const WBWindows = (() => {
   const onScreen = () => ["windows", "catalog_source", "source", "annual_source"].includes(App.state.route);
   const refresh = () => { if (onScreen()) App.render(); };
   const updatePart = name => { if (onScreen()) App.render(name); };
+  const narrowLayout = typeof matchMedia === "function" ? matchMedia("(max-width:1080px)") : null;
+  const manualNight = () => state.tab === "night" && typeof WBManual !== "undefined" && WBManual.enabled();
+  const turntableInSidebar = () => manualNight() && !narrowLayout?.matches;
+  narrowLayout?.addEventListener?.("change", () => {
+    if (App.state.route === "windows" && manualNight()) refresh();
+  });
   const rows = () => state.ready ? WBCatalog.active() : [];
   const annualContext = () => JSON.stringify([state.year,state.mode,state.preview,Data.server.on]);
   const sourceSignature = row => JSON.stringify([row.ra_deg ?? row.ra,row.dec_deg ?? row.dec,row.energy_band_tev,
@@ -7900,6 +7909,36 @@ const WBWindows = (() => {
     const c=sheetCtx(s);
     return sheetHead(s,c,"side")+sheetBody(s,c);
   }
+  function setSidebar(panel) { state.sidebar={night:state.night,panel}; }
+  function sidebarPanel(){
+    if (!turntableInSidebar() || !WBManual.hasPlan(state.night)) return null;
+    if (state.sidebar?.night === state.night) return state.sidebar.panel;
+    return starOn() || selected() ? "source" : "turntable";
+  }
+  function sidebar(){
+    const panel=sidebarPanel();
+    if (!panel) return details();
+    const tabs=[["source","选中的源"],["turntable","转台"]];
+    return `<div class="win-side-tabs" role="group" aria-label="右栏视图">${tabs.map(([key,label]) =>
+      `<button type="button" class="btn" data-act="wiSidebar" data-arg="${key}" data-wi-sidebar-tab="${key}" aria-pressed="${panel===key}">${label}</button>`).join("")}</div>
+      <div data-wi-sidebar-panel="${panel}">${panel==="turntable" ? WBManual.sidebar(state.night) : details()}</div>`;
+  }
+  function refreshTurntableSidebar(preferTurntable=false){
+    if (App.state.route !== "windows" || !manualNight()) return false;
+    const hasPlan=WBManual.hasPlan(state.night);
+    if (preferTurntable && hasPlan) setSidebar("turntable");
+    if (!hasPlan && state.sidebar?.night === state.night && state.sidebar.panel === "turntable") setSidebar("source");
+    if (!turntableInSidebar()) return false;
+    const side=document.getElementById("window-source");
+    if (!side) return false;
+    const previous=side.querySelector("[data-wi-sidebar-panel]")?.dataset.wiSidebarPanel ?? null;
+    const next=sidebarPanel();
+    if (next===previous && next!=="turntable") return false;
+    const scroll=side.scrollTop;
+    updatePart("windowDetails");
+    side.scrollTop=previous===next ? scroll : 0;
+    return true;
+  }
   /* 给源详情页用：选中这个源（回到“源与窗口”时右栏也是它），返回同一份头和内容；目录还没读完时返回 null */
   function sheet(id, where){
     if (!state.ready) return null;
@@ -8024,7 +8063,7 @@ const WBWindows = (() => {
         <span class="note" data-wi-progress role="status">${U.esc(state.error || "")}</span></div>
       <div class="win-layout">
         <div class="win-main stack">${tabBody()}</div>
-        <aside class="card win-side" id="window-source" aria-label="选中的源" data-part="windowDetails">${details()}</aside>
+        <aside class="card win-side" id="window-source" aria-label="${turntableInSidebar() ? "源与窗口详情" : "选中的源"}" data-part="windowDetails">${sidebar()}</aside>
       </div>`;
   }
   function mount(){
@@ -8086,7 +8125,7 @@ const WBWindows = (() => {
     focusSource(id);
   }
   function focusSource(id){
-    state.selected=id; state.star=null; clearMonth();
+    state.selected=id; state.star=null; setSidebar("source"); clearMonth();
     if (App.state.route === "windows") {
       refresh();
       const side=document.getElementById("window-source");
@@ -8097,6 +8136,8 @@ const WBWindows = (() => {
   /* 选中一颗亮星（id 为 null 时取消）：右栏换成星卡，台站天空标出它，邻近源以它为中心 */
   function focusStar(id){
     state.star=id || null;
+    if (id || state.selected) setSidebar("source");
+    else state.sidebar=null;
     if (App.state.route !== "windows") return;
     refresh();
     const side=document.getElementById("window-source");
@@ -8264,7 +8305,7 @@ const WBWindows = (() => {
     if(star){ const on=Boolean(preference(id).focus); star.setAttribute("aria-pressed",String(on)); star.textContent=on?"★":"☆"; }
   }
   App.screens.windows={title:"源与窗口",render,mount,
-    parts:{windowTable:table,windowDetails:details,windowAtlas:()=>atlasMarkup(),windowNight:nightPanel,windowNightList:nightList,windowZenith:()=>{const s=selected();return s?zenithYearPanel(s):"";},windowDetect:()=>{const s=selected();return s?detectPanel(s):"";},windowNights:()=>state.nightsOpen?nightStrip():"",windowStars:()=>typeof WBStars!=="undefined"?WBStars.card(state.night):""}};
+    parts:{windowTable:table,windowDetails:sidebar,windowAtlas:()=>atlasMarkup(),windowNight:nightPanel,windowNightList:nightList,windowZenith:()=>{const s=selected();return s?zenithYearPanel(s):"";},windowDetect:()=>{const s=selected();return s?detectPanel(s):"";},windowNights:()=>state.nightsOpen?nightStrip():"",windowStars:()=>typeof WBStars!=="undefined"?WBStars.card(state.night):""}};
   App.acts.wiSort=value=>{ state.sort=value; state.page=0; refresh(); };
   App.acts.wiSortMonth=value=>{ state.sort="month"; changeMonth(state.year,+value); };
   App.acts.wiFoldNights=()=>{ state.nightsOpen=!state.nightsOpen; updatePart("windowDetails"); };
@@ -8314,6 +8355,17 @@ const WBWindows = (() => {
   App.acts.wiMonthInput=value=>{const [year,month]=value.split("-").map(Number);if(year>=1900&&year<=2100&&month>=1&&month<=12)changeMonth(year,month);else refresh();};
   App.acts.wiPage=value=>{state.page+=+value;updatePart("windowTable");};
   App.acts.wiSelect=focusSource;
+  App.acts.wiSidebar=panel=>{
+    const current=sidebarPanel();
+    if (!current || current===panel || !["source","turntable"].includes(panel)) return;
+    setSidebar(panel);
+    updatePart("windowDetails");
+    const side=document.getElementById("window-source");
+    if (side) {
+      side.scrollTop=0;
+      side.querySelector(`[data-wi-sidebar-tab="${panel}"]`)?.focus({preventScroll:true});
+    }
+  };
   document.addEventListener("submit", event => {
     const form = event.target.closest?.("[data-wi-coord]");
     if (!form) return;
@@ -8367,7 +8419,7 @@ const WBWindows = (() => {
     clearYear();clearMonth();clearNight();refresh();
   };
   App.acts.wiResetPreview=()=>{state.preview=null;clearYear();clearMonth();clearNight();refresh();};
-  return {render,mount,focusSource,focusStar,get star(){return state.star;},zenithPanel,parseCoord,sheet,mountSheet,pagePart,get ready(){return state.ready;},
+  return {render,mount,focusSource,focusStar,turntableInSidebar,refreshTurntableSidebar,get star(){return state.star;},zenithPanel,parseCoord,sheet,mountSheet,pagePart,get ready(){return state.ready;},
     row:id=>rows().find(r=>r.id===id),
     // 同一处各目录的行（和表里同一套合并规则），给手排的 5σ 估计用
     members:id=>{const s=rows().find(r=>r.id===id); return s ? (sheetCtx(s).group?.members || [s]) : null;},get night(){return state.night;},get preview(){return state.preview;},get error(){return state.error;},get selected(){return state.selected;},
@@ -8389,6 +8441,7 @@ const WBManual = (() => {
   let notice = null;
   const cache = new Map();
   const enabled = () => !!globalThis.LACT_PUBLIC;
+  const hasPlan = date => enabled() && Boolean(plans[date]?.length);
   const save = () => U.store.set(KEY, plans);
   const list = date => (plans[date] ||= []).slice().sort((a, b) => a.start - b.start);
   const minVisit = () => WBPolicy.get("min_visit") ?? 10;
@@ -8492,7 +8545,8 @@ const WBManual = (() => {
             ra_deg: src.ra_deg ?? src.ra, dec_deg: src.dec_deg ?? src.dec, ...(isStar(src) ? {kind: "star", ...pmFields(src)} : {})};
           const block = {id: Math.random().toString(36).slice(2, 9), src: {...target, ...starCatalogFields(target), ...pmFields(target)}, start: s, end: e};
           (plans[date] ||= []).push(block); sel = block.id; save();
-          notice = {text: `已排入 ${src.name}：${hm(s)}—${hm(e)}。`}; redraw(date);
+          notice = {text: `已排入 ${src.name}：${hm(s)}—${hm(e)}。`};
+          redraw(date, {selectTurntable: true});
           return block;
         }
       }
@@ -8610,25 +8664,41 @@ const WBManual = (() => {
       <label>时长 <input type="number" min="5" step="5" value="${Math.round((b.end - b.start) / MIN)}" data-change="mpDur" aria-label="时长（分钟）"> 分钟</label></div>`;
   }
 
+  const sky = (date, plan) => `<div class="tt-skybox" data-mp-trajectory>${WBTurntablePanel.sky(plan, look(date))}</div>`;
+  const plots = plan => plan.rows?.length ? '<details class="tt-details" data-tt-details><summary>速度和加速度（逐秒）</summary><div data-tt-plots></div></details>' : "";
+  const provenance = '<p class="note">转台参数来自转台组 11-27 输入卡，以转台组程序重算为准。</p>';
+
+  function turntablePanel(date, plan) {
+    return `<div class="tt-panel">
+      <div class="card-h tt-head"><h2>转台</h2>${WBTurntablePanel.options()}</div>
+      <div data-mp-tt>
+        <div data-mp-tt-status>${WBTurntablePanel.status(plan)}</div>
+        ${sky(date, plan)}
+        <div data-mp-tt-adjust>${WBTurntablePanel.adjustments(plan)}</div>
+      </div>
+      ${plots(plan)}
+      ${provenance}
+    </div>`;
+  }
+
+  function sidebar(date) {
+    return hasPlan(date) ? turntablePanel(date, turntable(date, list(date))) : "";
+  }
+
   function card(date) {
     if (!enabled()) return "";
     const msg = notice; notice = null;
     const blocks = list(date), status = check(date), bad = [...status.values()].filter(m => m.length).length;
     const plan = blocks.length ? turntable(date, blocks) : null;
     const total = blocks.reduce((sum, b) => sum + (b.end - b.start) / MIN, 0);
-    return `<section class="card mp-card" data-mp-host aria-label="手排这一晚">
-      <div class="card-h"><h2>手排这一晚</h2><span class="note">草稿保存在本机。转台参数来自转台组 11-27 输入卡，以转台组程序重算为准。</span></div>
+    const hand = `<section class="card mp-card" aria-label="手排这一晚">
+      <div class="card-h"><h2>手排这一晚</h2><span class="note">草稿保存在本机</span></div>
       ${msg ? `<p class="mp-msg${msg.bad ? " is-bad" : ""}" role="status">${U.esc(msg.text)}</p>` : ""}
       ${blocks.length ? `<div class="mp-chart" data-mp-chart>${chart(date, plan, blocks)}</div>
         <p class="note">拖色块改时间、拖右边缘改时长，点色块或表里一行可以精确修改。转台行：灰色是转动，琥珀色是退缆，浅色虚框是等待，空着的是截掉的时段（手排色块上同时盖斜纹）；方位行：虚线是 ±270° 限位，浅红是禁行方位。</p>
         ${editor(date)}${table(date)}
         <p class="small">${blocks.length} 段，共 ${Math.round(total)} 分钟${bad ? ` · <span class="danger">${bad} 段有观测提示</span>` : ""}</p>
-        ${sigmaLine(date)}
-        <section class="tt-sec" aria-label="转台">
-          <div class="tt-head"><h3>转台</h3>${WBTurntablePanel.options()}</div>
-          <div data-mp-tt>${WBTurntablePanel.body(plan, look(date))}</div>
-          ${plan.rows?.length ? '<details class="tt-details" data-tt-details><summary>速度和加速度（逐秒）</summary><div data-tt-plots></div></details>' : ""}
-        </section>` :
+        ${sigmaLine(date)}` :
         '<p class="note">在上面表里源名后点“排入”（下面的亮星表也可以），这个源就放进这一晚能看到的第一个空档（默认 60 分钟）；之后拖动色块调时间。</p>'}
       <div class="mp-actions">
         ${blocks.length ? `<button type="button" class="btn primary" data-act="mpExport" data-arg="turntable" title="输入卡、逐秒主轨迹、原始地理角、四张图和检查报告">导出转台 ZIP</button>
@@ -8638,11 +8708,15 @@ const WBManual = (() => {
         <label class="btn mp-upload">导入计划 JSON<input type="file" accept="application/json,.json" data-change="mpImport"></label>
         ${blocks.length ? '<button type="button" class="btn mp-clear" data-act="mpClear">清空这一晚</button>' : ""}
       </div></section>`;
+    const inline = plan && !WBWindows.turntableInSidebar()
+      ? `<section class="card" aria-label="转台">${turntablePanel(date, plan)}</section>` : "";
+    return `<div class="tt-workbench" data-mp-host>${hand}${inline}</div>`;
   }
 
-  function redraw(date = WBWindows.night) {
+  function redraw(date = WBWindows.night, {selectTurntable = false, refreshSidebar = selectTurntable} = {}) {
     const host = document.querySelector("[data-mp-host]");
     if (host) host.outerHTML = card(date);
+    if (refreshSidebar) WBWindows.refreshTurntableSidebar(selectTurntable);
   }
 
   // 拖动：按下色块移动，按下右边缘改时长；松手后保存
@@ -8654,33 +8728,48 @@ const WBManual = (() => {
     event.preventDefault();
     sel = blk.id;
     const r = svg.getBoundingClientRect(), [a, b] = WBPolicy.bounds(date), perPx = Number(svg.dataset.mpSpan || b - a) / (r.width * 650 / 720);
-    drag = {date, blk, edge: !!event.target.closest("[data-mp-edge]"), x: event.clientX, start: blk.start, end: blk.end, perPx, a, b, moved: false};
+    drag = {date, blk, edge: !!event.target.closest("[data-mp-edge]"), x: event.clientX, start: blk.start, end: blk.end, perPx, a, b, moved: false, selectTurntable: false};
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up, {once: true});
   }
   function move(event) {
     if (!drag) return;
     const d = snap((event.clientX - drag.x) * drag.perPx);
-    if (d) drag.moved = true;
+    const {start: beforeStart, end: beforeEnd} = drag.blk;
     if (drag.edge) drag.blk.end = Math.min(drag.b, Math.max(drag.blk.start + SNAP, drag.end + d));
     else {
       const len = drag.end - drag.start, s = Math.min(drag.b - len, Math.max(drag.a, drag.start + d));
       drag.blk.start = s; drag.blk.end = s + len;
     }
+    if (drag.blk.start === beforeStart && drag.blk.end === beforeEnd) return;
+    if (!drag.moved) drag.selectTurntable = true;
+    drag.moved = true;
     if (frame === null) frame = requestAnimationFrame(() => {
       frame = null;
       if (!drag) return;
       const blocks = list(drag.date), plan = turntable(drag.date, blocks);
-      const host = document.querySelector("[data-mp-chart]"), tt = document.querySelector("[data-mp-tt]");
-      if (host) host.innerHTML = chart(drag.date, plan, blocks);
-      if (tt) tt.innerHTML = WBTurntablePanel.body(plan, look(drag.date));
+      const host = document.querySelector("[data-mp-host]");
+      const timeline = host?.querySelector("[data-mp-chart]");
+      if (timeline) timeline.innerHTML = chart(drag.date, plan, blocks);
+      if (drag.selectTurntable) {
+        drag.selectTurntable = false;
+        if (WBWindows.refreshTurntableSidebar(true)) return;
+      }
+      const panel = WBWindows.turntableInSidebar() ? document.getElementById("window-source") : host;
+      const details = panel?.querySelector("[data-mp-tt]");
+      if (!details) return;
+      details.querySelector("[data-mp-trajectory]").innerHTML = WBTurntablePanel.sky(plan, look(drag.date));
+      details.querySelector("[data-mp-tt-status]").innerHTML = WBTurntablePanel.status(plan);
+      details.querySelector("[data-mp-tt-adjust]").innerHTML = WBTurntablePanel.adjustments(plan);
     });
   }
   function up() {
     window.removeEventListener("pointermove", move);
     if (!drag) return;
-    const date = drag.date;
-    drag = null; save(); redraw(date);
+    const {date, moved, selectTurntable} = drag;
+    drag = null;
+    if (moved) save();
+    redraw(date, {selectTurntable, refreshSidebar: moved});
   }
   if (typeof document !== "undefined") document.addEventListener("pointerdown", pointer);
 
@@ -8696,7 +8785,7 @@ const WBManual = (() => {
   function showExactExport(date, preview, plan) {
     if (WBWindows.night !== date) return;
     const text = WBTurntablePanel.adoptPrecise(preview, plan);
-    if (text) { notice = {text}; redraw(date); }
+    if (text) { notice = {text}; redraw(date, {refreshSidebar: true}); }
   }
   async function exportPlan(kind, button) {
     const date = WBWindows.night, blocks = list(date), status = check(date);
@@ -8752,21 +8841,39 @@ const WBManual = (() => {
     if (host) window.scrollTo({top: host.getBoundingClientRect().top + window.scrollY - (document.querySelector(".top")?.offsetHeight || 0) - 12, behavior: "smooth"});
   };
   App.acts.mpSel = id => { sel = id; redraw(); };
-  App.acts.mpDel = id => { const date = WBWindows.night; plans[date] = (plans[date] || []).filter(b => b.id !== id); if (sel === id) sel = null; save(); redraw(date); };
-  App.acts.mpClear = () => { const date = WBWindows.night; if (!confirm("清空这一晚的手排草稿？")) return; plans[date] = []; sel = null; save(); redraw(date); };
+  App.acts.mpDel = id => {
+    const date = WBWindows.night, before = plans[date] || [];
+    const remaining = before.filter(b => b.id !== id);
+    if (remaining.length === before.length) return;
+    plans[date] = remaining;
+    if (sel === id) sel = null;
+    save(); redraw(date, {selectTurntable: true});
+  };
+  App.acts.mpClear = () => {
+    const date = WBWindows.night;
+    if (!hasPlan(date) || !confirm("清空这一晚的手排草稿？")) return;
+    plans[date] = []; sel = null; save(); redraw(date, {selectTurntable: true});
+  };
   App.acts.mpExport = (kind, el) => exportPlan(kind, el);
-  App.acts.mpTurntableAlign = value => { WBTurntablePanel.setAlignment(value); redraw(); };
+  App.acts.mpTurntableAlign = value => {
+    WBTurntablePanel.setAlignment(value);
+    redraw(WBWindows.night, {refreshSidebar: true});
+  };
   App.acts.mpStart = value => {
     const date = WBWindows.night, b = (plans[date] || []).find(x => x.id === sel), m = /^(\d{1,2}):(\d{2})$/.exec(value || "");
-    if (!b || !m) return;
+    if (!b || !m || +m[1] > 23 || +m[2] > 59) return;
     const off = (WBPolicy.display()?.utc_offset_hours ?? 8) * 36e5, day = U.dayMs(date) + (+m[1] < 12 ? 864e5 : 0);
     const s = snap(day + (+m[1] * 60 + +m[2]) * MIN - off), len = b.end - b.start, [a, e] = WBPolicy.bounds(date);
-    b.start = Math.min(e - len, Math.max(a, s)); b.end = b.start + len; save(); redraw(date);
+    const start = Math.min(e - len, Math.max(a, s));
+    if (start === b.start) { if (value !== hm(start)) redraw(date); return; }
+    b.start = start; b.end = start + len; save(); redraw(date, {selectTurntable: true});
   };
   App.acts.mpDur = value => {
     const date = WBWindows.night, b = (plans[date] || []).find(x => x.id === sel), v = Number(value);
-    if (!b || !(v > 0)) return;
-    b.end = Math.min(WBPolicy.bounds(date)[1], b.start + Math.max(SNAP, snap(v * MIN))); save(); redraw(date);
+    if (!b || !U.fin(v) || v <= 0) return;
+    const end = Math.min(WBPolicy.bounds(date)[1], b.start + Math.max(SNAP, snap(v * MIN)));
+    if (end === b.end) { if (v !== Math.round((end - b.start) / MIN)) redraw(date); return; }
+    b.end = end; save(); redraw(date, {selectTurntable: true});
   };
   App.acts.mpImport = async (_, el) => {
     const file = el.files?.[0];
@@ -8781,9 +8888,10 @@ const WBManual = (() => {
         start: U.ms(b.start_utc), end: U.ms(b.end_utc)})).filter(b => U.fin(b.src.ra_deg) && U.fin(b.src.dec_deg) && U.fin(b.start) && U.fin(b.end) && b.end > b.start);
       save(); sel = null;
       App.acts.wiGoNight(doc.night_local_date);
+      WBWindows.refreshTurntableSidebar(true);
     } catch (e) { notice = {bad: true, text: "导入没成功：" + e.message}; redraw(); }
   };
-  return {enabled, card};
+  return {enabled, hasPlan, card, sidebar};
 })();
 
 /* ==== 54-atlas.js ==== */
@@ -11347,22 +11455,19 @@ const WBTurntablePlan = (() => {
   function emit(commands,segments,adjustments,route,start,end,source){
     const legs=route.legs.map(l=>({...l})), extra=end-start-route.seconds;
     const opening=route.kind==="startup", closing=route.kind==="shutdown";
-    if(extra>1 && closing){
-      const at=legs.at(-1).to;
-      legs.push({from:at,to:at,seconds:extra-1,stationary:true});
-    } else if(extra===1 && closing){
-      legs.at(-1).seconds+=extra;
-    } else if (extra>1 && opening && legs.length>1){
-      const before=legs.length-1, at=legs[before].from;
+    if(extra>1){
+      // Stop at the destination. Keep the last AUTO bridge adjacent to the incoming track.
+      const before=closing?legs.length:legs.length-1;
+      const at=closing?legs.at(-1).to:legs[before].from;
       legs.splice(before,0,{from:at,to:at,seconds:extra-1,stationary:true});
-    } else if(extra>0) legs[0].seconds+=extra;
+    } else if(extra===1) legs[opening?0:legs.length-1].seconds+=extra;
     let cursor=start, movingStart=null, movingEnd=null, parkTime=end;
     for(const l of legs){
       const end=cursor+l.seconds, type=l.stationary ? "hold" : route.kind;
       commands.push({mode:4,start:cursor,end,from:l.from,to:l.to,kind:type,source:source?.id,name:source?.name});
       segments.push({start:cursor,end,type,source});
       if(l.stationary){
-        if(!opening&&!closing&&l.seconds>1) adjustments.push(adjust(cursor,end,"wait","保持上一段指向，等待开始转动",source));
+        if(!opening&&!closing&&l.from&&l.to) adjustments.push(adjust(cursor,end,"wait","在下一段起始指向停稳，等待开始跟踪",source));
       } else {
         movingStart??=cursor;
         movingEnd=end;
@@ -11514,7 +11619,7 @@ if (typeof module === "object" && module.exports) module.exports = WBTurntablePl
 "use strict";
 /* Public manual-plan preview and files. All calculation timestamps are UTC seconds. */
 const WBTurntablePanel = (() => {
-  const KEY = "turntable-alignment", HOUR = 3600, R = Math.PI / 180, VERSION = "2026-11-30.2";
+  const KEY = "turntable-alignment", HOUR = 3600, R = Math.PI / 180, VERSION = "2026-11-30.3";
   const parkColor = "#b45b37";
   const types = {startup: "开机", shutdown: "收工", slew: "转向", unwind: "退缆", align: "对齐等待", hold: "停稳等待", wait: "等待", cut: "截短", track: "跟踪"};
   const motionTypes = new Set(["startup", "shutdown", "slew", "unwind"]);
@@ -11707,7 +11812,7 @@ const WBTurntablePanel = (() => {
     const row = best?.row;
     const segment = motionTypes.has(row?.kind) && plan.segments.find(s =>
       s.type === row.kind && s.start <= row.time && row.time <= s.end);
-    const chart = svg.closest("[data-mp-host]")?.querySelector("[data-mp-chart]");
+    const chart = svg.closest(".win-layout")?.querySelector(".win-main [data-mp-host] [data-mp-chart]");
     const active = chart?.querySelector(".tt-motion-active");
     const target = segment ? chart?.querySelector(`[data-tt-motion="${segment.start}"]`) : null;
     if (active !== target) {
@@ -11785,12 +11890,6 @@ const WBTurntablePanel = (() => {
       ${ok ? "" : errors.map(e => `<p class="small danger" role="alert">${esc(e)}</p>`).join("")}`;
   }
 
-  /* 转台一节的主体：结论一行，下面左边全天图、右边调整表（拖动时整块重画） */
-  function body(plan, look = DEF_LOOK) {
-    if (!plan) return "";
-    return `${status(plan)}<div class="tt-grid2"><div class="tt-skybox">${sky(plan, look)}</div><div>${adjustments(plan)}</div></div>`;
-  }
-
   const warningsOf = plan => [...new Set([...(plan.warnings || []), ...(plan.coordinateWarnings || [])])];
   const adjustmentGroups = plan => {
     const rows = plan.adjustments || [];
@@ -11852,7 +11951,9 @@ const WBTurntablePanel = (() => {
       ctx.save(); ctx.translate(40, (y0 + y1) / 2); ctx.rotate(-Math.PI / 2);
       ctx.textAlign = "center"; ctx.fillStyle = "#222"; ctx.fillText(j ? altLabel : azLabel, 0, 0); ctx.restore();
       ctx.beginPath(); values.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)));
-      ctx.strokeStyle = j ? "#d00000" : "#0038d0"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.save();
+      ctx.strokeStyle = j ? "#d00000" : "#0038d0"; ctx.lineWidth = 3; ctx.lineJoin = "round"; ctx.stroke();
+      ctx.restore();
     });
     return canvas;
   }
@@ -11878,7 +11979,8 @@ const WBTurntablePanel = (() => {
     });
     ctx.beginPath(); vertices(params.forbidden.az, params.forbidden.alt, center, center, radius).forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p));
     ctx.closePath(); ctx.fillStyle = "rgba(205,57,43,0.3)"; ctx.fill();
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 4.5;
+    ctx.lineJoin = "round";
     for (const g of groups(rows)) {
       ctx.beginPath(); g.rows.forEach((row, i) => i ? ctx.lineTo(...project(row)) : ctx.moveTo(...project(row)));
       ctx.strokeStyle = color(g.band / 45); ctx.setLineDash(g.dash ? [6, 4] : []); ctx.stroke();
@@ -12038,7 +12140,7 @@ const WBTurntablePanel = (() => {
     document.addEventListener("toggle", openPlots, true);
   }
 
-  return {evaluate, adoptPrecise, options, setAlignment, sky, azRow, status, body, adjustments, typeName, displayTime: hms, report, files, zip, gradient, projection};
+  return {evaluate, adoptPrecise, options, setAlignment, sky, azRow, status, adjustments, typeName, displayTime: hms, report, files, zip, gradient, projection};
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = WBTurntablePanel;
