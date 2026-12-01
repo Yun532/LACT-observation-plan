@@ -681,6 +681,13 @@ input.hm{width:92px;padding:4px 6px;border:1px solid var(--border2);border-radiu
 .tt-workbench{display:grid;gap:14px;min-width:0}
 .tt-panel{min-width:0;container-type:inline-size}
 .tt-panel .tt-skybox{margin:10px 0 14px}
+/* 窄屏时转台单独一张卡、卡够宽（≥ 760 px）：全天图在左、调整表在右，结论行横跨两栏；右栏里（约 360 px）仍上下排 */
+@container (min-width:760px){
+  .tt-panel [data-mp-tt]{display:grid;grid-template-columns:minmax(230px,290px) minmax(0,1fr);gap:0 28px;align-items:start}
+  .tt-panel [data-mp-tt-status]{grid-column:1/-1}
+  .tt-panel [data-mp-tt]>.tt-skybox{margin:2px 0 0}
+  .tt-panel [data-mp-tt-adjust]{min-width:0}
+}
 
 /* 全天图 */
 .tt-sky{display:block;width:100%;max-width:290px;height:auto;margin:0 auto;touch-action:pan-y}
