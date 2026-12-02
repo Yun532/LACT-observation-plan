@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve, relative, sep } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -39,10 +40,47 @@ test('the new public page carries no private catalog or scheduling data',()=>{
     assert.deepEqual(catalogs(payload(name).sources),['1LHAASO','TeVCat'],name);
 });
 
-test('the simulated example has no 2LHAASO positions, local paths or registry overrides',()=>{
+test('the simulated example contains display data and no private attachments',()=>{
   for (const name of example) {
-    const text=JSON.stringify(payload(name));
-    for (const marker of ['2LHAASO','exclusions_icrs','registry_overrides','/home/',':\\\\'])
+    const data=payload(name);
+    const text=JSON.stringify(data);
+    for (const marker of ['2LHAASO','exclusions_icrs','registry_overrides','/home/',':\\\\',
+      '"monthly_ledger":','"ledger_before":','"ledger_after":','"alert_insertion":','"raw_path":','"circular_raw_path":'])
       assert.ok(!text.includes(marker),`${name} contains ${marker}`);
+    for (const {result} of data.plans || []) {
+      if (result.schema==='lact-ledger') {
+        assert.deepEqual(Object.keys(result).sort(),['accepted','event_nights','reports_count','schema','version'],name);
+        assert.ok(Number.isInteger(result.reports_count) && result.reports_count >= 0,name);
+      }
+    }
   }
+});
+
+test('the replay index references exactly the released nights and exposure assets',()=>{
+  const indexName='example/results_latest.js';
+  const index=payload(indexName);
+  const references=new Set([indexName]);
+  const dates=new Set();
+  for (const meta of index.cases) {
+    assert.ok(!dates.has(meta.date),`${meta.date} has more than one indexed version`);
+    dates.add(meta.date);
+    const name=`example/${meta.file}`;
+    const bytes=readFileSync(resolve(root,name));
+    const digest=createHash('sha256').update(bytes).digest('hex');
+    assert.equal(bytes.length,meta.bytes,name);
+    assert.equal(digest,meta.sha256,name);
+    assert.ok(name.endsWith(`-${digest.slice(0,16)}.js`),name);
+    const night=payload(name);
+    assert.equal(night.id,meta.id);
+    assert.equal(night.exposure_file,meta.exposure_file);
+    references.add(name);
+    if (meta.exposure_file) {
+      const exposure=`example/${meta.exposure_file}`;
+      const digest=createHash('sha256').update(readFileSync(resolve(root,exposure))).digest('hex');
+      assert.ok(exposure.endsWith(`_${digest.slice(0,16)}.js`),exposure);
+      references.add(exposure);
+    }
+  }
+  assert.ok(dates.has(index.view.default_date));
+  assert.deepEqual([...references].sort(),example);
 });
