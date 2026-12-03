@@ -406,6 +406,20 @@ input.hm{width:92px;padding:4px 6px;border:1px solid var(--border2);border-radiu
 .tn-star,.tn-star path{fill:var(--warn)}
 .tn-star text{font-size:9.5px;fill:var(--warn);font-weight:600;paint-order:stroke;stroke:var(--sunk);stroke-width:2.5px;stroke-linejoin:round}
 .tn-head-r{display:inline-flex;align-items:baseline;gap:8px}
+.tn-sky-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px;margin:14px 0 4px}
+.tn-sky-head .tn-head-r{flex-wrap:wrap}
+.tn-sky-menu .wb-layer-list{left:auto;right:0;min-width:132px}
+.tn-sky-track{fill:none;stroke:var(--tn-track-color);stroke-width:3;stroke-linecap:round;cursor:pointer}
+.tn-sky-track[data-tn-track=future]{stroke-width:2.2;stroke-dasharray:4 4;opacity:.46}
+.tn-sky-track[data-tn-track=lost]{stroke:var(--danger);stroke-width:2.4;stroke-dasharray:3 3;opacity:.66}
+.tn-sky-track:hover{stroke-width:5;opacity:1}
+.tn-sky-hour{pointer-events:none;fill:var(--tn-track-color)}
+.tn-sky-hour text,.tn-sky-cursor text{font-size:9px;paint-order:stroke;stroke:var(--card);stroke-width:2.5;stroke-linejoin:round}
+.tn-sky-sector{fill:var(--danger);fill-opacity:.085;stroke:var(--danger);stroke-opacity:.25;stroke-width:.75}
+.tn-sky-slew{fill:none;stroke:var(--muted);stroke-width:1.15;stroke-dasharray:3 3;opacity:.6}
+.tn-sky-parking{fill:var(--accent);stroke:var(--card);stroke-width:1}
+.tn-sky-cursor{fill:none;stroke:var(--ink);stroke-width:1.2;pointer-events:none}
+.tn-sky-cursor text{fill:var(--ink)}
 .tn-pt-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;margin:14px 0 8px}
 .tn-star-tools{display:inline-flex;align-items:center;gap:2px}
 .mini-toggle{display:inline-flex;align-items:center;gap:3px;padding:1px 5px;border:0;border-radius:6px;background:none;color:var(--muted);font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
@@ -973,6 +987,8 @@ table.t.tt-tbl td{vertical-align:top}
 .mp-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:6px;vertical-align:0}
 .mp-table td,.mp-table th{white-space:nowrap}
 .mp-table .ok{color:var(--accent)}
+.mp-table .mp-sub{margin-top:2px;font-size:11.5px;color:var(--muted)}
+.mp-table .mp-sub.warn{color:var(--warn)}
 .mp-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .mp-upload input{display:none}
 
@@ -3849,12 +3865,20 @@ const TN = {
     if (!view.doc) return null;
     const source = view.kind === "preview" ? {...w, tonight: view.doc, viz: null} : w;
     const model = Geom.night(source);
-    if (model) return model;
+    if (model) {
+      const routes = TNSky.routes(view.doc);
+      if (!routes.length) return model;
+      const step = 30 * 6e4;
+      const first = Math.min(...routes.map(row => row.a)), last = Math.max(...routes.map(row => row.b));
+      return {...model, sliderStepMs: 1000, x0: Math.min(model.x0, Math.floor((first - 6e4) / step) * step),
+        x1: Math.max(model.x1, Math.ceil((last + 6e4) / step) * step)};
+    }
     const bounds = WBPolicy.display() && WBPolicy.bounds(view.date);
     if (!bounds) return null;
     return {x0:bounds[0], x1:bounds[1], dark:[], site:view.doc.site || Data.site(w), tracks:{}, vtr:{}, moon:[]};
   },
   zenith(T){ return T.inputs?.parameters?.max_zenith_deg ?? WBPolicy.get("max_zenith"); },
+  clock(m, t){ return U.hm(t) + (m?.sliderStepMs ? ":" + String(new Date(t).getUTCSeconds()).padStart(2, "0") : ""); },
   zy(z){ return 6 + U.clamp(z, 0, 90) / 90 * 218; },
   x(m, t){ return (t - m.x0) / (m.x1 - m.x0) * 1000; },
   pct(m, t){ return U.clamp((t - m.x0) / (m.x1 - m.x0) * 100, 0, 100); },
@@ -3914,7 +3938,7 @@ const TN = {
   plan(w){
     const s = TN.st(), {doc, kind} = TN.view(w);
     return !Data.isReplay(w) && kind === "tonight" && s.mode === "edit" && s.draft
-      ? Object.assign({}, doc, {visits: s.draft.visits, support: s.draft.support}) : doc;
+      ? Object.assign({}, doc, {visits: s.draft.visits, support: s.draft.support, turntable_support: null}) : doc;
   },
   vtrack(m, v, w){
     const A = U.ms(v.start_utc), B = U.ms(v.end_utc), base = m.vtr[v.visit_id] || [];
@@ -4065,13 +4089,17 @@ App.screens.tonight = {
     const nd0 = m.dark[0] != null ? TN.x(m, m.dark[0]) : 0, nd1 = m.dark[1] != null ? TN.x(m, m.dark[1]) : 1000;
     const overs = TN.overShare(T);
     const weather = ReplayToo.weatherLosses(w, T);
+    const routes = TNSky.routes(T);
+    // The checked execution motion supersedes estimated slew/wait windows on the chart.
+    const support = routes.length ? [...(T.support || []).filter(r => !["slew", "wait"].includes(r.kind)), ...routes] : T.support || [];
     const lanes = GROUPS.map(g => {
       const vs = (T.visits || []).filter(v => v.group === g);
-      const ss = (T.support || []).filter(r => r.group === g || (g === "F32" && r.group === "all"));
+      const ss = support.filter(r => r.group === g || (g === "F32" && ["all", "ALL"].includes(r.group)));
       const sub = g === "F32" ? "全阵 32 台" : "8 台组";
       const blocks = ss.map(r => {
         const l = TN.pct(m, U.ms(r.start_utc)), wd = Math.max(.25, TN.pct(m, U.ms(r.end_utc)) - l);
-        return `<div class="blk sup" style="left:${l}%;width:${wd}%" title="${U.esc((r.kind || "") + " " + U.span(r.start_utc, r.end_utc) + " " + (r.reason || ""))}"></div>`;
+        const label = TNSky.actionName(r.mount_action) || r.kind || "";
+        return `<div class="blk sup"${r.mount_action ? ` data-tn-drive-action="${U.esc(r.mount_action)}"` : ""} style="left:${l}%;width:${wd}%" title="${U.esc(label + " " + U.span(r.start_utc, r.end_utc) + " " + (r.reason || ""))}"></div>`;
       }).join("") + vs.map(v => {
         const l = TN.pct(m, U.ms(v.start_utc)), wd = Math.max(.3, TN.pct(m, U.ms(v.end_utc)) - l);
         const c = Data.color(v.task_id, w), base = String(v.task_id).split(":")[0];
@@ -4102,7 +4130,7 @@ App.screens.tonight = {
       return `<div class="lbl"><b>${g}</b><div>${sub}</div></div><div class="lane${editing ? " editing" : ""}"${editing ? ` data-act="tnLane" data-arg="${g}"` : ""}>${ReplayToo.ghosts(w, T, m, g)}${blocks}</div>`;
     }).join("");
     const ticks = []; for (let t = m.x0; t <= m.x1; t += 3600e3) ticks.push(t);
-    const total = Math.round((m.x1 - m.x0) / 6e4);
+    const step = m.sliderStepMs || 6e4, total = Math.round((m.x1 - m.x0) / step);
     return `<div class="scroll-x" data-timeline="${preview ? "preview" : "tonight"}"${preview ? ' style="border:1px dashed var(--axis);border-radius:8px;padding:6px"' : ""}><div style="min-width:720px;position:relative">
       <div class="lanes">
         <div style="position:relative;height:230px;font-size:11px;color:var(--muted);text-align:right">
@@ -4126,14 +4154,14 @@ App.screens.tonight = {
         <div></div>
         <div style="position:relative;height:16px" class="tiny muted num">${ticks.map((t, k) => `<span${k % 2 ? ' class="tick-odd"' : ""} style="position:absolute;left:${TN.pct(m, t)}%;transform:translateX(${TN.pct(m, t) > 97 ? "-100%" : TN.pct(m, t) < 2 ? "0" : "-50%"})">${U.hm(t)}</span>`).join("")}</div>
         <label for="tn-t" class="small ink2" style="text-align:right">时刻</label>
-        <div style="display:flex;align-items:center;gap:12px"><input id="tn-t" type="range" min="0" max="${total}" step="1" value="${Math.round((s.t - m.x0) / 6e4)}" data-input="tnT"><b class="num" data-part="tlabel" style="min-width:44px">${U.hm(s.t)}</b></div>
+        <div style="display:flex;align-items:center;gap:12px"><input id="tn-t" type="range" min="0" max="${total}" step="1" value="${Math.round((s.t - m.x0) / step)}" data-input="tnT"><b class="num" data-part="tlabel" style="min-width:44px">${TN.clock(m, s.t)}</b></div>
       </div>
       <div data-part="cursor" aria-hidden="true" style="position:absolute;top:0;bottom:44px;left:70px;right:0;pointer-events:none">${App.screens.tonight.parts.cursor()}</div>
     </div></div>`;
   },
 
   parts: {
-    tlabel(){ return U.hm(TN.st().t); },
+    tlabel(){ return TN.clock(TN.model(Data.ws()), TN.st().t); },
     cursor(){
       const w = Data.ws(), m = TN.model(w), s = TN.st(); if (!m) return "";
       const p = TN.pct(m, s.t), now = Date.now();
@@ -4170,17 +4198,22 @@ App.screens.tonight = {
     const moon = mp && mp.z < 90 ? (() => { const [x, y] = pos(mp.z, mp.az); return `<circle cx="${x}" cy="${y}" r="8" style="fill:var(--moonfill);stroke:var(--moonline)"><title>月亮 · 天顶角 ${U.n(mp.z, 0)}°</title></circle><circle cx="${x}" cy="${y}" r="${40 / 90 * R}" style="fill:none;stroke:var(--moonline);stroke-dasharray:2 3;opacity:.7"/>`; })() : "";
     const below = Data.tasks(w).filter(t => !(TN.arrivalOf(w, t) > s.t)).filter(t => { const p = Geom.at(m.tracks[t.id], s.t); return !p || p.z >= 90; }).map(t => t.name || t.id);
     const starLayer = TNStars.on.sky ? TNStars.skyLayer(s.t, pos) : null;
-    return `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:14px 0 4px"><b>${U.hm(s.t)} 的天空</b><span class="tn-head-r"><span class="tiny muted">天顶居中 · 北上东左</span>${TNStars.chip("sky")}</span></div>
-      <svg viewBox="0 0 300 300" role="img" aria-label="${U.hm(s.t)} 各源在天空中的位置" style="display:block;width:100%;max-width:320px;margin:0 auto">
+    const mount = TNSky.mount(T, m, s.t, pos);
+    const tracks = TNSky.layer("tracks") ? TNSky.draw(w, T, m, s.t, pos, hit) : null;
+    return `<div class="tn-sky-head"><b>${TN.clock(m, s.t)} 的天空</b><span class="tn-head-r"><span class="tiny muted">天顶居中 · 北上东左</span>${TNStars.chip("sky")}${TNSky.controls(!!mount)}</span></div>
+      <svg viewBox="0 0 300 300" role="group" aria-label="${U.hm(s.t)} 各源在天空中的位置和观测轨迹" style="display:block;width:100%;max-width:320px;margin:0 auto" data-tn-sky>
+        <defs><clipPath id="tn-sky-horizon"><circle cx="${C}" cy="${C}" r="${R}"/></clipPath></defs>
         <circle cx="${C}" cy="${C}" r="${R}" style="fill:var(--zonex)"/>
         ${U.fin(zmax) ? `<circle cx="${C}" cy="${C}" r="${zmax / 90 * R}" style="fill:var(--card);stroke:var(--axis);stroke-dasharray:4 4"/>` : ""}
+        ${TNSky.layer("mount") ? mount?.sector || "" : ""}
         <circle cx="${C}" cy="${C}" r="${R}" style="fill:none;stroke:var(--border2)"/>
         <path d="M${C - R} ${C}H${C + R}M${C} ${C - R}V${C + R}" style="stroke:var(--rule)"/>
         <text x="${C - 5}" y="14" class="axl">北</text><text x="${C - 5}" y="296" class="axl">南</text><text x="2" y="${C + 4}" class="axl">东</text><text x="286" y="${C + 4}" class="axl">西</text>
         ${U.fin(zmax) ? `<text x="${C + 3}" y="${C - zmax / 90 * R + 11}" class="axl" style="font-size:9px">${U.n(zmax, 1)}°</text>` : ""}
-        ${starLayer?.svg || ""}${moon}${dots}
+        <g clip-path="url(#tn-sky-horizon)">${TNSky.layer("mount") ? mount?.routes || "" : ""}${tracks?.svg || ""}</g>
+        ${TNSky.layer("mount") ? mount?.points || "" : ""}${starLayer?.svg || ""}${moon}${dots}
       </svg>
-      <p class="note" style="text-align:center;margin-top:4px">实心：正在观测；空心：在天上未观测。虚线圈：离月 40°。${starLayer ? starLayer.note : ""}${below.length ? "<br>地平线下：" + U.esc(below.join("、")) : ""}</p>`;
+      <p class="note" style="text-align:center;margin-top:4px">实心：正在观测；空心：在天上未观测。虚线圈：离月 40°。${tracks?.svg ? `<br>实线为滑块时刻前的计划指向，淡虚线为之后${tracks.lost ? "，浅红虚线为模拟停观" : ""}。` : ""}${mount && TNSky.layer("mount") ? "<br>灰虚线为转动，方块为停车位，浅红扇形为禁行区，准星为此刻指向（插值）。" : ""}${starLayer ? starLayer.note : ""}${below.length ? "<br>地平线下：" + U.esc(below.join("、")) : ""}</p>`;
   },
 
   arrayView(w, T, m, s){
@@ -4409,6 +4442,184 @@ App.acts.tnFocus = id => {
   document.querySelector(`[data-act="tnFocus"][data-arg="${CSS.escape(id)}"]`)?.focus({preventScroll: true});
   window.scrollTo(0, y);
 };
+
+const TNSky = {
+  cache: new WeakMap(),
+  layer(key){ return U.store.get("tn-sky-layer-" + key, true); },
+  controls(mount){
+    const options = [["tracks", "计划轨迹"], ...(mount ? [["mount", "转台"]] : [])];
+    return `<details class="wb-layer-menu tn-sky-menu"><summary>图层</summary><div class="wb-layer-list">${options.map(([id, label]) =>
+      `<label><input type="checkbox" data-change="tnSkyLayer" value="${id}"${TNSky.layer(id) ? " checked" : ""}> ${label}</label>`).join("")}</div></details>`;
+  },
+  replayLosses(w, T){
+    const map = new Map();
+    const add = (id, start, end) => {
+      if (start == null || end == null || end <= start) return;
+      if (!map.has(id)) map.set(id, []);
+      map.get(id).push([start, end]);
+    };
+    if (!Data.isReplay(w) || T.kind !== "tonight" || T.plan_id !== w.tonight?.plan_id) return map;
+    const exact = w.reports?.plan_id === T.plan_id ? w.reports.operational_losses || [] : [];
+    for (const row of exact) add(row.visit_id, U.ms(row.start_utc), U.ms(row.end_utc));
+    if (exact.length) return map;
+    const replay = w.meta?.replay || {}, closure = Array.isArray(replay.closure_utc) ? replay.closure_utc.map(U.ms) : [];
+    const skipped = new Set(w.reports?.skipped_run_ids || replay.skipped_run_ids || []);
+    const shortened = new Set(w.reports?.shortened_run_ids || replay.shortened_run_ids || []);
+    const reports = new Map((w.reports?.reports || []).map(r => [r.run_id, r]));
+    for (const v of T.visits || []) for (const r of (v.runs?.length ? v.runs : [v])) {
+      const a = U.ms(r.start_utc), b = U.ms(r.end_utc), [x, y] = closure;
+      if (a == null || b == null) continue;
+      if (skipped.has(r.run_id)) add(v.visit_id, a, b);
+      else if (shortened.has(r.run_id) && Array.isArray(reports.get(r.run_id)?.gti)) {
+        let edge = a;
+        const good = reports.get(r.run_id).gti.map(iv => iv.map(U.ms)).filter(iv => iv.every(U.fin)).sort(U.by(iv => iv[0]));
+        for (const [start, end] of good) { add(v.visit_id, edge, Math.min(start, b)); edge = Math.max(edge, end); }
+        add(v.visit_id, edge, b);
+      } else if (x != null && y != null) add(v.visit_id, Math.max(a, x), Math.min(b, y));
+    }
+    return map;
+  },
+  coordinate(p, t, site){
+    const h = Astro.altaz(p.ra_deg, p.dec_deg, t, site);
+    return {t, z: 90 - h.alt, az: h.az};
+  },
+  build(w, T, m){
+    if (!T.visits?.length || !U.fin(m.site?.lat_deg) || !U.fin(m.site?.lon_deg)) return [];
+    const cached = TNSky.cache.get(T.visits), replay = w.meta?.replay;
+    // 微调草稿会就地改时间或指向，已保存结果和预览的访问数组则不变。
+    const revision = T === w.tonight || T.kind === "preview" ? null : JSON.stringify(T.visits.map(v =>
+      [v.visit_id, v.task_id, v.group, v.start_utc, v.end_utc, v.pointing?.ra_deg, v.pointing?.dec_deg]));
+    if (cached?.site === m.site && cached.reports === w.reports && cached.replay === replay && cached.revision === revision) return cached.arcs;
+    const replayLosses = TNSky.replayLosses(w, T), sources = new Map();
+    for (const v of T.visits) {
+      const p = v.pointing, a = U.ms(v.start_utc), b = U.ms(v.end_utc);
+      if (!U.fin(p?.ra_deg) || !U.fin(p?.dec_deg) || a == null || b == null || b <= a) continue;
+      const id = String(v.task_id || v.target_id).split(":")[0], key = JSON.stringify([id, p.ra_deg, p.dec_deg]);
+      if (!sources.has(key)) sources.set(key, {id, p, visits: []});
+      const losses = (replayLosses.get(v.visit_id) || []).map(([start, end]) => [Math.max(start, a), Math.min(end, b)])
+        .filter(([start, end]) => end > start);
+      sources.get(key).visits.push({v, a, b, losses});
+    }
+    const arcs = [];
+    for (const {id, p, visits} of sources.values()) {
+      const edges = U.uniq(visits.flatMap(({a, b, losses}) => [a, b, ...losses.flat()])).sort((a, b) => a - b);
+      const points = new Map(edges.map(t => [t, TNSky.coordinate(p, t, m.site)]));
+      // Use the same time grid for coincident tracks so adjacent visit ends meet exactly.
+      const step = 3 * 6e4;
+      for (let t = Math.ceil(edges[0] / step) * step; t < edges.at(-1); t += step) {
+        if (!points.has(t)) points.set(t, TNSky.coordinate(p, t, m.site));
+      }
+      const track = [...points.values()].sort(U.by(p => p.t)), color = Data.color(id, w), name = Data.name(id, w);
+      for (let i = 1; i < edges.length; i++) {
+        const a = edges[i - 1], b = edges[i], present = visits.filter(row => row.a <= a && row.b >= b);
+        const kinds = {plan: [], lost: []};
+        for (const row of present) kinds[row.losses.some(([start, end]) => start <= a && end >= b) ? "lost" : "plan"].push(row.v);
+        for (const [kind, rows] of Object.entries(kinds)) if (rows.length) {
+          const groups = U.uniq(rows.map(v => v.group)).join("、"), visit = rows[0].visit_id;
+          arcs.push({id, a, b, visit, color, kind,
+            title: `${name} · ${groups} · ${U.span(a, b)}${kind === "lost" ? " · 模拟停观" : ""}`,
+            track: track.filter(p => p.t >= a && p.t <= b)});
+        }
+      }
+    }
+    TNSky.cache.set(T.visits, {site: m.site, reports: w.reports, replay, revision, arcs});
+    return arcs;
+  },
+  draw(w, T, m, t, pos, hit){
+    const arcs = TNSky.build(w, T, m), hour = 3600e3, labels = [], dots = new Set();
+    let lost = false, svg = "";
+    const xy = p => pos(p.z, p.az).map(x => x.toFixed(2)).join(" ");
+    for (const arc of arcs) {
+      const {a, b, track} = arc;
+      const path = (start, end, kind) => {
+        if (end <= start) return "";
+        const pts = [Geom.at(track, start), ...track.filter(p => start < p.t && p.t < end), Geom.at(track, end)];
+        if (!pts.some(p => p.z <= 90)) return "";
+        return `<path data-tn-track="${kind}" class="tn-sky-track" d="M${pts.map(xy).join("L")}" style="--tn-track-color:${U.esc(arc.color)}" data-act="tnSel" data-arg="${U.esc(arc.visit)}"><title>${U.esc(arc.title)}</title></path>`;
+      };
+      if (arc.kind === "lost") { const p = path(a, b, "lost"); svg += p; lost ||= !!p; }
+      else svg += path(a, Math.min(t, b), "past") + path(Math.max(a, t), b, "future");
+      for (let h = Math.ceil(a / hour) * hour; h <= b; h += hour) {
+        const p = Geom.at(track, h);
+        if (p.z > 90) continue;
+        const [x, y] = pos(p.z, p.az), key = `${arc.id}|${xy(p)}|${h}`;
+        if (dots.has(key)) continue;
+        dots.add(key);
+        const num = U.hm(h).slice(0, 2), lx = x + 4, ly = y - 3;
+        const label = !hit(lx, ly, 14) && labels.every(([a, b]) => Math.hypot(a - lx, b - ly) > 17);
+        if (label) labels.push([lx, ly]);
+        svg += `<g class="tn-sky-hour" data-tn-track-hour style="--tn-track-color:${U.esc(arc.color)}"><circle cx="${x}" cy="${y}" r="1.7"><title>${U.hm(h)}</title></circle>${label ? `<text x="${lx}" y="${ly}" class="num">${num}</text>` : ""}</g>`;
+      }
+    }
+    return {svg, lost};
+  },
+  actionName(kind){
+    return {opening:"开机出停车位", target:"换源转向", wobble:"换 wobble", field:"拼接换场", unwind:"退缆",
+      weather_park:"停观回停车位", weather_recovery:"恢复出停车位", closing:"收工回停车位"}[kind];
+  },
+  routes(T){
+    return (T.turntable_support || []).map(row => ({...row, a: U.ms(row.start_utc), b: U.ms(row.end_utc)})).filter(row => {
+      const {a, b, route, route_offsets_s: offsets} = row;
+      return U.fin(a) && U.fin(b) && a < b && GROUPS.includes(row.group)
+        && Array.isArray(route) && route.length >= 2 && route.every(p => Array.isArray(p) && p.length === 2 && p.every(U.fin))
+        && Array.isArray(offsets) && offsets.length === route.length && offsets.every((s, i) =>
+          U.fin(s) && s >= 0 && s <= (b - a) / 1000 && (i === 0 || s > offsets[i - 1]));
+    });
+  },
+  mount(T, m, t, pos){
+    const routes = TNSky.routes(T);
+    if (!routes.length) return null;
+    const park = WBPolicy.get("turntable_parking"), forbidden = WBPolicy.get("turntable_forbidden"), bias = WBPolicy.get("turntable_bias") || {};
+    if (!Array.isArray(park) || !forbidden?.az || !forbidden?.alt) return null;
+    const project = ([az, el]) => pos(90 - el + (bias.alt || 0), az - (bias.az || 0));
+    const blend = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+    const interpolate = route => {
+      const offsets = route.route_offsets_s;
+      const seconds = (t - route.a) / 1000;
+      if (seconds <= offsets[0]) return route.route[0];
+      const i = offsets.findIndex(s => s > seconds);
+      return i < 0 ? route.route.at(-1) : blend(route.route[i - 1], route.route[i],
+        (seconds - offsets[i - 1]) / (offsets[i] - offsets[i - 1]));
+    };
+    const line = points => {
+      const out = [points[0]];
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1], b = points[i], n = Math.max(1, Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) / 5));
+        for (let k = 1; k <= n; k++) out.push(blend(a, b, k / n));
+      }
+      return out.map(project).map(xy => xy.map(x => x.toFixed(2)).join(",")).join(" ");
+    };
+    const [l, r] = forbidden.az, [lo, hi] = forbidden.alt;
+    const sector = `<polygon data-tn-mount-forbidden class="tn-sky-sector" points="${line([[l, lo], [r, lo], [r, hi], [l, hi], [l, lo]])}"><title>转台禁行区</title></polygon>`;
+    const path = routes.map(row => `<polyline data-tn-mount-route class="tn-sky-slew" points="${line(row.route)}"><title>${U.esc(row.group + " · " + (TNSky.actionName(row.mount_action) || "转动"))}</title></polyline>`).join("");
+    const [px, py] = project(park), poses = new Map();
+    const visits = (T.visits || []).map(v => ({...v, a: U.ms(v.start_utc), b: U.ms(v.end_utc)})).filter(v =>
+      v.a != null && v.b != null && v.b >= v.a && U.fin(v.pointing?.ra_deg) && U.fin(v.pointing?.dec_deg));
+    const events = [...visits, ...routes].filter(row => row.a <= t).sort(U.by(row => -row.a));
+    for (const group of SUB) {
+      const event = events.find(row => (row.group || "F32") === group || ["F32", "all"].includes(row.group || "F32"));
+      let xy = [px, py];
+      if (event?.route) xy = project(interpolate(event));
+      else if (event && U.fin(m.site?.lat_deg) && U.fin(m.site?.lon_deg)) {
+        const point = TNSky.coordinate(event.pointing, Math.min(t, event.b), m.site);
+        xy = pos(point.z, point.az);
+      }
+      const key = xy.map(x => x.toFixed(2)).join(" ");
+      if (!poses.has(key)) poses.set(key, []);
+      poses.get(key).push(group);
+    }
+    const cursors = [...poses].map(([xy, groups]) => `<g data-tn-mount-cursor class="tn-sky-cursor" transform="translate(${xy})"><circle r="8.5"/><path d="M-12 0H12M0-12V12"/>${poses.size > 1 ? `<text x="10" y="-7">${groups.join("、")}</text>` : ""}</g>`).join("");
+    return {sector, routes: path, points: `<rect data-tn-mount-parking class="tn-sky-parking" x="${px - 3.5}" y="${py - 3.5}" width="7" height="7" rx="1"><title>停车位</title></rect>${cursors}`};
+  }
+};
+
+App.acts.tnSkyLayer = (key, input) => {
+  U.store.set("tn-sky-layer-" + key, input.checked);
+  App.render("side");
+  const menu = document.querySelector(".tn-sky-menu");
+  if (menu) { menu.open = true; menu.querySelector(`[value="${CSS.escape(key)}"]`)?.focus({preventScroll: true}); }
+};
+
 /* 当夜天空图和指向图上的亮星：默认关，开关和指向图的星等上限记在本机。天空图的上限和“源与窗口”的台站天空共用。 */
 const TNStars = {
   on: {sky: U.store.get("tn-sky-stars", false), point: U.store.get("tn-point-stars", false)},
@@ -4464,7 +4675,7 @@ App.acts.tnSel = id => {
   if (v && !(U.ms(v.start_utc) <= s.t && s.t < U.ms(v.end_utc))) s.t = (U.ms(v.start_utc) + U.ms(v.end_utc)) / 2;
   const y = window.scrollY; App.render(); window.scrollTo(0, y);
 };
-App.acts.tnT = val => { const s = TN.st(), m = TN.model(Data.ws()); if (m) s.t = m.x0 + (+val) * 6e4; App.render(["tlabel", "cursor", "side"]); };
+App.acts.tnT = val => { const s = TN.st(), m = TN.model(Data.ws()); if (m) s.t = m.x0 + (+val) * (m.sliderStepMs || 6e4); App.render(["tlabel", "cursor", "side"]); };
 App.acts.exportPointing = async () => {
   const w = Data.ws(), T = w && w.tonight;
   if (Data.isReplay(w)) return;
@@ -8473,6 +8684,57 @@ const WBManual = (() => {
   }
   const visibleMin = (g, a, b) => (g?.windows || []).reduce((sum, w) => sum + Math.max(0, Math.min(b, U.ms(w.end_utc)) - Math.max(a, U.ms(w.start_utc))), 0) / MIN;
 
+  /* 一段时间里源的仰角：和图上天顶角曲线同一套算法（几何仰角，不计大气折射）。
+     段内用曲线的逐分钟取样，起止时刻不在取样点上时单独算一次。不改转台的计算。 */
+  function altitudes(date, src, from, to) {
+    const g = geo(date, src);
+    if (!g?.zenith?.length || !(to > from)) return null;
+    const step = (WBPolicy.display()?.window_step_min || 1) * MIN;
+    const at = t => {
+      const i = (t - g.start_ms) / step;
+      if (Number.isInteger(i) && i >= 0 && i < g.zenith.length) return {t, alt: 90 - g.zenith[i]};
+      const p = WBGeo.sky(t, [{id: src.id, ra_deg: src.ra_deg, dec_deg: src.dec_deg}]).sources[0];
+      return p ? {t, alt: p.alt} : null;
+    };
+    const first = at(from), last = at(to);
+    if (!first || !last) return null;
+    const all = [first, last];
+    g.zenith.forEach((z, i) => { const t = g.start_ms + i * step; if (t > from && t < to) all.push({t, alt: 90 - z}); });
+    const hi = all.reduce((m, p) => p.alt > m.alt ? p : m), lo = all.reduce((m, p) => p.alt < m.alt ? p : m);
+    // 段内过中天（或下中天）且比两端高（低）出半度以上，才在表里写出中间那个数
+    const upper = hi.t > from && hi.t < to && hi.alt - Math.max(first.alt, last.alt) >= 0.5;
+    const lower = !upper && lo.t > from && lo.t < to && Math.min(first.alt, last.alt) - lo.alt >= 0.5;
+    return {from, to, start: first.alt, end: last.alt, max: hi.alt, maxT: hi.t, min: lo.alt, minT: lo.t, upper, lower};
+  }
+  const deg = x => `${Math.round(x) < 0 ? "−" : ""}${Math.abs(Math.round(x))}°`;
+  const deg1 = x => `${x < 0 ? "−" : ""}${Math.abs(x).toFixed(1)}°`;
+  function altText(r) {
+    if (!r) return "—";
+    if (r.upper) return `${deg(r.start)} ↗ ${deg(r.max)} ↘ ${deg(r.end)}`;
+    if (r.lower) return `${deg(r.start)} ↘ ${deg(r.min)} ↗ ${deg(r.end)}`;
+    return `${deg(r.start)} ${r.end > r.start ? "↗" : r.end < r.start ? "↘" : "→"} ${deg(r.end)}`;
+  }
+  function altTip(r) {
+    if (!r) return "";
+    return [`${hm(r.from)} 开始 ${deg1(r.start)}`,
+      `最高 ${deg1(r.max)}（${hm(r.maxT)}${r.upper ? "，过中天" : ""}）`,
+      `最低 ${deg1(r.min)}（${hm(r.minT)}${r.lower ? "，下中天" : ""}）`,
+      `${hm(r.to)} 结束 ${deg1(r.end)}`].join("；") + "。几何仰角，不计大气折射，和图上天顶角曲线同一算法";
+  }
+  // 转台把这一段截短时，实际跟踪的那几截里的仰角范围；没截短返回 null
+  function trackedAltitudes(date, plan, b) {
+    if (!plan || plan.errors?.length) return null;
+    const pieces = (plan.tracking || []).filter(v => v.id === b.id && v.end > v.start).sort((x, y) => x.start - y.start);
+    const kept = pieces.reduce((sum, v) => sum + v.end - v.start, 0);
+    if (kept >= (b.end - b.start) / 1000 - 0.5) return null;
+    if (!pieces.length) return {none: true, text: "转台没有跟踪", tip: "这一段转台整段截掉，原因见转台安排"};
+    const ranges = pieces.map(v => ({v, r: altitudes(date, b.src, v.start * 1000, v.end * 1000)})).filter(x => x.r);
+    if (!ranges.length) return null;
+    const lo = Math.min(...ranges.map(x => x.r.min)), hi = Math.max(...ranges.map(x => x.r.max));
+    return {text: `实际跟踪 ${deg(lo)}—${deg(hi)}`,
+      tip: "转台实际跟踪 " + ranges.map(({v, r}) => `${WBTurntablePanel.displayTime(v.start)}—${WBTurntablePanel.displayTime(v.end)} 仰角 ${deg1(r.min)}—${deg1(r.max)}`).join("；")};
+  }
+
   function pmFields(src) {
     return Object.fromEntries(["pmRA", "pmDec", "epochJYear"].filter(k => U.fin(src?.[k])).map(k => [k, src[k]]));
   }
@@ -8629,7 +8891,8 @@ const WBManual = (() => {
       const c = color(date, blk.src.id), msgs = status.get(blk.id) || [], w = Math.max(3, X(blk.end) - X(blk.start)), on = blk.id === sel;
       const mine = cuts.filter(v => v.end * 1000 > blk.start && v.start * 1000 < blk.end);
       const cutText = mine.map(v => `转台截短 ${hm(v.start * 1000)}—${hm(v.end * 1000)}（${v.reason}）`);
-      const tip = `${blk.src.name} · ${hm(blk.start)}—${hm(blk.end)} · ${Math.round((blk.end - blk.start) / MIN)} 分钟${[...msgs, ...cutText].length ? " · " + [...msgs, ...cutText].join("；") : ""}`;
+      const alt = altitudes(date, blk.src, blk.start, blk.end);
+      const tip = `${blk.src.name} · ${hm(blk.start)}—${hm(blk.end)} · ${Math.round((blk.end - blk.start) / MIN)} 分钟${alt ? ` · 仰角 ${altText(alt)}` : ""}${[...msgs, ...cutText].length ? " · " + [...msgs, ...cutText].join("；") : ""}`;
       const veil = mine.map(v => { const a0 = Math.max(X(blk.start), X(v.start * 1000)), a1 = Math.min(X(blk.end), X(v.end * 1000)); return a1 > a0 ? `<rect x="${a0.toFixed(1)}" y="178" width="${(a1 - a0).toFixed(1)}" height="28" fill="url(#tt-cut-hatch)" pointer-events="none"/>` : ""; }).join("");
       s += `<g class="mp-block${msgs.length ? " is-bad" : ""}${on ? " is-sel" : ""}" data-mp-block="${blk.id}"><title>${U.esc(tip)}</title>
         <rect x="${X(blk.start)}" y="178" width="${w}" height="28" rx="4" fill="${c}"/>${veil}
@@ -8643,12 +8906,16 @@ const WBManual = (() => {
     return `<svg viewBox="0 0 720 309" role="group" aria-label="手排时间轴、转台安排和座架方位" data-mp-svg data-mp-span="${b - a}">${s}</svg>`;
   }
 
-  function table(date) {
+  function table(date, plan) {
     const blocks = list(date), status = check(date);
-    return `<div class="scroll-x"><table class="t mp-table"><thead><tr><th>#</th><th>源</th><th>北京时间</th><th class="num">分钟</th><th class="num" title="这一段估计打到几 σ（整阵，灵敏度为占位）；* 表示超出事例不足 10 个">σ（估）</th><th title="手排段的暗夜、天顶角、离月等检查。转台能否跟踪见下方转台安排。">观测条件</th><th></th></tr></thead><tbody>
+    const altCell = b => {
+      const r = altitudes(date, b.src, b.start, b.end), t = trackedAltitudes(date, plan, b);
+      return `<td class="num"><span title="${U.esc(altTip(r))}">${altText(r)}</span>${t ? `<div class="mp-sub${t.none ? " warn" : ""}" title="${U.esc(t.tip)}">${U.esc(t.text)}</div>` : ""}</td>`;
+    };
+    return `<div class="scroll-x"><table class="t mp-table"><thead><tr><th>#</th><th>源</th><th>北京时间</th><th title="几何仰角（不计大气折射）：开始 → 段内最高（过中天时）→ 结束，悬停看时刻和最低值。转台截短时第二行是实际跟踪的仰角范围">仰角</th><th class="num">分钟</th><th class="num" title="这一段估计打到几 σ（整阵，灵敏度为占位）；* 表示超出事例不足 10 个">σ（估）</th><th title="手排段的暗夜、天顶角、离月等检查。转台能否跟踪见下方转台安排。">观测条件</th><th></th></tr></thead><tbody>
       ${blocks.map((b, i) => { const msgs = status.get(b.id) || [];
         return `<tr class="click${b.id === sel ? " sel" : ""}" data-act="mpSel" data-arg="${b.id}"><td class="num">${i + 1}</td><td><i class="mp-dot" style="background:${color(date, b.src.id)}"></i>${U.esc(b.src.name)}</td>
-        <td class="num">${hm(b.start)}—${hm(b.end)}</td><td class="num">${Math.round((b.end - b.start) / MIN)}</td>
+        <td class="num">${hm(b.start)}—${hm(b.end)}</td>${altCell(b)}<td class="num">${Math.round((b.end - b.start) / MIN)}</td>
         <td class="num">${isStar(b.src) ? '<span class="muted" title="恒星（强度干涉）不估">恒星</span>' : typeof WBDetect !== "undefined" ? WBDetect.sigmaText(detect(date, b)) : "—"}</td>
         <td>${msgs.length ? `<span class="danger">${U.esc(msgs.join("；"))}</span>` : '<span class="ok">可以</span>'}</td>
         <td><button type="button" class="btn" data-act="mpDel" data-arg="${b.id}" aria-label="删掉第 ${i + 1} 段">删掉</button></td></tr>`; }).join("")}</tbody></table></div>`;
@@ -8703,7 +8970,7 @@ const WBManual = (() => {
       ${msg ? `<p class="mp-msg${msg.bad ? " is-bad" : ""}" role="status">${U.esc(msg.text)}</p>` : ""}
       ${blocks.length ? `<div class="mp-chart" data-mp-chart>${chart(date, plan, blocks)}</div>
         <p class="note">拖色块改时间、拖右边缘改时长，点色块或表里一行可以精确修改。转台行：灰色是转动，琥珀色是退缆，浅色虚框是等待，空着的是截掉的时段（手排色块上同时盖斜纹）；方位行：虚线是 ±270° 限位，浅红是禁行方位。</p>
-        ${editor(date)}${table(date)}
+        ${editor(date)}${table(date, plan)}
         <p class="small">${blocks.length} 段，共 ${Math.round(total)} 分钟${bad ? ` · <span class="danger">${bad} 段有观测提示</span>` : ""}</p>
         ${sigmaLine(date)}` :
         '<p class="note">在上面表里源名后点“排入”（下面的亮星表也可以），这个源就放进这一晚能看到的第一个空档（默认 60 分钟）；之后拖动色块调时间。</p>'}
@@ -8809,9 +9076,13 @@ const WBManual = (() => {
         notice = {bad: true, text: `转台导出失败：${error.message}`}; redraw(date);
       } finally { if (button) button.disabled = false; }
     } else if (kind === "tasks") {
-      download(`LACT_手排_${date}_任务.csv`, csv([["序号", "源", "类型", "赤经(°)", "赤纬(°)", "开始(北京时间)", "结束(北京时间)", "开始(UTC)", "结束(UTC)", "时长(分钟)", "检查"],
-        ...blocks.map((b, i) => [i + 1, b.src.name, isStar(b.src) ? "恒星" : "伽马源", b.src.ra_deg.toFixed(4), b.src.dec_deg.toFixed(4), bj(b.start), bj(b.end),
-          new Date(b.start).toISOString().slice(0, 19) + "Z", new Date(b.end).toISOString().slice(0, 19) + "Z", Math.round((b.end - b.start) / MIN), (status.get(b.id) || []).join("；") || "可以"])]), "text/csv");
+      const a2 = x => U.fin(x) ? x.toFixed(2) : "";
+      download(`LACT_手排_${date}_任务.csv`, csv([["序号", "源", "类型", "赤经(°)", "赤纬(°)", "开始(北京时间)", "结束(北京时间)", "开始(UTC)", "结束(UTC)", "时长(分钟)",
+        "开始仰角(°)", "最低仰角(°)", "最高仰角(°)", "结束仰角(°)", "检查"],
+        ...blocks.map((b, i) => { const r = altitudes(date, b.src, b.start, b.end);
+          return [i + 1, b.src.name, isStar(b.src) ? "恒星" : "伽马源", b.src.ra_deg.toFixed(4), b.src.dec_deg.toFixed(4), bj(b.start), bj(b.end),
+            new Date(b.start).toISOString().slice(0, 19) + "Z", new Date(b.end).toISOString().slice(0, 19) + "Z", Math.round((b.end - b.start) / MIN),
+            a2(r?.start), a2(r?.min), a2(r?.max), a2(r?.end), (status.get(b.id) || []).join("；") || "可以"]; })]), "text/csv");
     } else if (kind === "pointing") {
       const rows = [["时间(UTC)", "时间(北京时间)", "源", "赤经(°)", "赤纬(°)", "高度角(°)", "方位角(°)", "天顶角(°)"]];
       for (const b of blocks) {
@@ -8830,7 +9101,10 @@ const WBManual = (() => {
         note: "LACT 观测规划台公开版手排草稿与转台计划",
         site: WBPolicy.get("site"), conditions: {max_zenith_deg: WBWindows.preview?.zenith ?? WBPolicy.get("max_zenith"), moon_sep_deg: WBPolicy.get("moon_sep"), sun_max_deg: WBPolicy.get("dark_def")?.sun_max_deg},
         ...(blocks.some(b => isStar(b.src)) && typeof WBStars !== "undefined" ? {star_conditions: {max_zenith_deg: WBStars.COND.zenith, moon_sep_deg_when_up: WBStars.COND.moon, sun_max_deg: WBStars.COND.sun, moonlight_ok: true}} : {}),
-        blocks: blocks.map(b => ({source: b.src, start_utc: new Date(b.start).toISOString(), end_utc: new Date(b.end).toISOString(), checks: status.get(b.id) || []})),
+        altitude_note: "alt_* 为几何仰角（度，不计大气折射）：段开始、段内最低、段内最高、段结束",
+        blocks: blocks.map(b => { const r = altitudes(date, b.src, b.start, b.end), r2 = x => U.fin(x) ? Math.round(x * 100) / 100 : null;
+          return {source: b.src, start_utc: new Date(b.start).toISOString(), end_utc: new Date(b.end).toISOString(),
+            alt_start: r2(r?.start), alt_min: r2(r?.min), alt_max: r2(r?.max), alt_end: r2(r?.end), checks: status.get(b.id) || []}; }),
         turntable: WBTurntablePanel.projection(plan)};
       download(`LACT_手排_${date}.json`, JSON.stringify(doc, null, 2), "application/json");
       showExactExport(date, preview, plan);
