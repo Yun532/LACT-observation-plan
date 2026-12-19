@@ -436,6 +436,39 @@ input.hm{width:92px;padding:4px 6px;border:1px solid var(--border2);border-radiu
 .mini-toggle .sym svg{display:block}
 /* 阵列页签：点圆点选望远镜，选中的外面一圈 */
 .tn-arr-tel{cursor:pointer}
+.seg.tel-mode{padding:2px;gap:1px;border-radius:7px;flex-wrap:nowrap;align-self:center;font-variant-numeric:tabular-nums}
+.seg.tel-mode button{font-size:11.5px;padding:3px 7px;min-width:40px;line-height:1.3;border-radius:5px}
+.seg.tel-mode button[aria-pressed="true"]{color:var(--accent)}
+.tel-name{font-weight:550;fill:var(--ink);stroke:var(--card);stroke-width:3px;stroke-linejoin:round;paint-order:stroke;cursor:inherit}
+.tel-name.tel-off{fill:var(--muted);font-weight:400}
+.tn-array-head,.tn-array-head>span,.tn-array-key,.tn-array-key span{display:flex;align-items:center;gap:7px}
+.tn-array-head{position:relative;justify-content:flex-end;min-height:20px;margin:14px 0 6px}
+.tn-array-head .small{font-size:12px}
+.tn-label-control{position:absolute;z-index:1;top:0;left:0;display:grid;justify-items:start;font-size:12px;line-height:1.35;color:var(--muted)}
+.tn-label-control>span{font-size:11.5px;margin:0 0 2px}
+.tn-label-control button{display:flex;align-items:center;gap:5px;min-height:22px;padding:0 3px;margin-left:-3px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.tn-label-control button[aria-pressed="true"]{color:var(--accent-ink);font-weight:600}
+.tn-label-control button:hover{background:var(--sunk)}
+.tn-label-control i{width:12px;height:12px;display:grid;place-items:center;box-sizing:border-box;border:1px solid var(--axis);border-radius:3px;background:var(--card)}
+.tn-label-control [aria-pressed="true"] i{border-color:var(--accent);background:var(--accent)}
+.tn-label-control [aria-pressed="true"] i:after{content:"";width:6px;height:3px;border:solid var(--card);border-width:0 0 1.5px 1.5px;transform:translateY(-1px) rotate(-45deg)}
+.tn-follow-tel{margin-left:5px;font-variant-numeric:tabular-nums}
+@media (pointer:coarse){.tn-label-control button{min-height:26px;min-width:44px}}
+@media (max-width:374px){.tn-array-head{margin-bottom:30px}}
+.tn-array-map{display:block;width:calc(100% + 16px);max-width:390px;margin:0 max(-8px,calc(50% - 195px))}
+.tn-array-map .tel-name{font-weight:400;fill:var(--muted);stroke-width:2px;font-variant-numeric:tabular-nums}
+.tn-array-map .tel-inactive circle{stroke-width:1.3;stroke-dasharray:2.5 2.3}
+.tn-array-map .tel-inactive .tel-name{opacity:.82}
+.tn-array-map.is-quiet .tel-caption{visibility:hidden}
+.tn-array-map .tel-point:is(:hover,:focus-visible,[aria-pressed="true"]) .tel-name{fill:var(--ink);font-weight:600}
+.tn-array-map .tel-point:is(:hover,:focus-visible) .tn-arr-tel{stroke:var(--ink)!important}
+.tn-array-map .tn-arr-sel{stroke:var(--accent)}
+.tn-array-rows{padding-top:10px;border-top:1px solid var(--rule)}
+.tn-array-key{gap:14px;margin-top:9px;color:var(--muted);font-size:11.5px}
+.tn-array-key i{height:9px;width:9px;border:1.2px solid var(--axis);border-radius:50%}
+.tn-array-key .not-in-use{border:1px dashed var(--muted)}
+.tn-array-key button{margin-left:auto;padding-right:0}
+@media (pointer:coarse){.seg.tel-mode button{min-height:28px;min-width:44px}}
 .tn-arr-sel{fill:none;stroke:var(--ink);stroke-width:1.6;pointer-events:none}
 .tn-arr-pick{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px;margin-top:8px;padding:5px 6px 5px 10px;border-radius:8px;background:var(--sunk);font-size:12.5px}
 .mini-select{font:inherit;font-size:11.5px;color:var(--ink2);background:none;border:0;padding:1px 2px;cursor:pointer}
@@ -443,7 +476,7 @@ input.hm{width:92px;padding:4px 6px;border:1px solid var(--border2);border-radiu
 /* 公开版：没有源表、当夜等页面，指向这些页面的按钮和链接都不显示 */
 /* 公开版：只读。改计划、导出给控制中心、操作人、审批、补空加入源表等按钮，以及指向源表、审核的链接都不显示（11-29 起回报与账本公开，链接保留） */
 .is-public [data-act="wbAddSource"],.is-public a[href^="#inputs"],.is-public a[href^="#audit"],.is-public .top-more,
-.is-public [data-act="wbCatMode"][data-arg="bulk"],.is-public [data-act^="te"],.is-public [data-act="exportPointing"],
+.is-public [data-act="wbCatMode"][data-arg="bulk"],.is-public [data-act^="te"]:not([data-act="telMode"]),.is-public [data-act="exportPointing"],
 .is-public [data-act="previewRemainingNight"],.is-public [data-act="discardRemainingNight"],.is-public [data-act="confirmRemainingNight"],
 .is-public [data-act="tnFillerFetch"],.is-public [data-act="tnFillerAdd"],.is-public [data-act="yrFillerMonth"],
 .is-public [data-act="alAction"],.is-public [data-act="alRevoke"],.is-public [data-act="alRefresh"],.is-public .seg:has([data-act="tnMode"]){display:none!important}
@@ -4319,31 +4352,31 @@ App.screens.tonight = {
       </svg>
       <p class="note" style="text-align:center;margin-top:4px">实心：正在观测；空心：在天上未观测。月亮周围的浅色圆：离月 ${moonSep}° 以内。${tracks?.svg ? `<br>实线为滑块时刻前的计划指向，淡虚线为之后${tracks.lost ? "，浅红虚线为模拟停观" : ""}${tracks.faded ? `；${TNSky.telLabel(tel)}不参加的段画得很淡` : ""}。` : ""}${mount && TNSky.layer("mount") ? (tel != null
         ? `<br>转台按 <b>${TNSky.telLabel(tel)}</b>（${TNSky.groupOf(tel)}）画：灰虚线为转动，方块为停车位，浅红扇形为禁行区，准星为此刻指向。${mount.moved ? "" : `${TNSky.telLabel(tel)}今晚没有转动记录。`}${mount.own ? "" : "32 台现在用同一套禁行区和停车位。"}`
-        : "<br>灰虚线为转动，方块为停车位，浅红扇形为禁行区，准星为各组此刻指向（插值）。在上面选望远镜或在“阵列”里点圆点，可查看对应轨迹。") : ""}${starLayer ? starLayer.note : ""}${below.length ? "<br>地平线下：" + U.esc(below.join("、")) : ""}</p>`;
+        : "<br>灰虚线为转动，方块为停车位，浅红扇形为禁行区，准星为各组此刻指向（插值）。在“阵列”里点选望远镜，可查看对应轨迹。") : ""}${starLayer ? starLayer.note : ""}${below.length ? "<br>地平线下：" + U.esc(below.join("、")) : ""}</p>`;
   },
 
   arrayView(w, T, m, s){
     const active = TN.visitsAt(T, s.t);
-    const xs = TELS.map(t => t[1]), ys = TELS.map(t => t[2]);
     const schematic = !!globalThis.LACT_PUBLIC;
-    const E = schematic ? 1 : SiteBG.extent, minX = Math.min(-E, ...xs) , maxX = Math.max(E, ...xs), minY = Math.min(-E, ...ys), maxY = Math.max(E, ...ys);
-    const W = 340, H = 330, sc = Math.min((W - 20) / (maxX - minX), (H - 30) / (maxY - minY));
-    const px = e => schematic ? e : 10 + (e - minX) * sc, py = n => schematic ? n : 10 + (maxY - n) * sc;
+    const W = 340, H = 330;
+    const view = ArrayLabels.view();
+    const map = schematic ? null : view.map(W);
+    const points = schematic ? TELS.map(([id,x,y,group]) => ({id,x,y,group})) : map.active;
     const tel = TNSky.tel();
-    const dots = TELS.map(([id, e, n, g]) => {
+    const dots = points.map(({id, x:cx, y:cy, group:g}) => {
       const v = active.find(row => TNSky.hasTel(row, id)), c = v ? Data.color(v.task_id, w) : null;
-      const tip = `${TNSky.telLabel(id)} · ${g}` + (v ? " · " + Data.name(v.target_id || v.task_id, w) + (v.group === "F32" ? "（F32）" : "") : " · 空闲")
+      const tip = `${view.both(id)} · ${g}` + (v ? " · " + Data.name(v.target_id || v.task_id, w) + (v.group === "F32" ? "（F32）" : "") : " · 空闲")
         + (id === tel ? " · 已选中，再点一次取消" : schematic ? " · 查看所属组的轨迹" : " · 点一下在天空图上只看这一台");
-      const x = px(e).toFixed(1), y = py(n).toFixed(1), r = schematic ? 9 : 7;
-      return `<g data-act="tnTel" data-arg="${id}" style="cursor:pointer"><title>${U.esc(tip)}</title>
-        ${schematic ? `<circle cx="${x}" cy="${y}" r="14" fill="transparent"/>` : ""}
+      const x = cx.toFixed(1), y = cy.toFixed(1), r = schematic ? 9 : 7;
+      return `<g data-act="tnTel" data-arg="${id}" style="cursor:pointer" class="tel-point" aria-pressed="${id === tel}" role="button" tabindex="0" aria-label="${U.esc(tip)}"><title>${U.esc(tip)}</title>
+        <circle cx="${x}" cy="${y}" r="${schematic ? 14 : 10}" fill="transparent"/>
         ${id === tel ? `<circle cx="${x}" cy="${y}" r="${r + 3}" class="tn-arr-sel"/>` : ""}
         <circle cx="${x}" cy="${y}" r="${r}" class="tn-arr-tel" data-arg="${id}" style="fill:${c || "var(--card)"};stroke:${c || "var(--axis)"};stroke-width:1.5"/>
-        <text x="${x}" y="${(py(n) - r - 3).toFixed(1)}" text-anchor="middle" style="font-size:${schematic ? 10 : 8.5}px;fill:var(--muted);paint-order:stroke;stroke:var(--card);stroke-width:2">${id}</text>
-        <text x="${x}" y="${(py(n) + 3).toFixed(1)}" text-anchor="middle" style="font-size:${schematic ? 10 : 8}px;font-weight:700;fill:${c ? "#fff" : "var(--muted)"};pointer-events:none">${g[0]}</text>
+        ${schematic ? view.caption(id, cx, cy) : map.labels.get(id)}
+        <text x="${x}" y="${(cy + 3).toFixed(1)}" text-anchor="middle" style="font-size:${schematic ? 10 : 8}px;font-weight:700;fill:${c ? "#fff" : "var(--muted)"};pointer-events:none">${g[0]}</text>
       </g>`;
-    }).join("") + TELS_EX.map(([id, e, n]) => `<circle cx="${px(e)}" cy="${py(n)}" r="7" style="fill:none;stroke:var(--axis);stroke-dasharray:2 2"><title>${id} 号 · 不在当前阵列</title></circle>`).join("");
-    const bar = 250 * sc;
+    }).join("") + (map?.off || "");
+    const bar = 250 * (map?.scale || 0);
     const rows = GROUPS.map(g => {
       const v = active.find(x => x.group === g);
       if (g === "F32" && !v) return "";
@@ -4351,17 +4384,18 @@ App.screens.tonight = {
       const c = v ? Data.color(v.task_id, w) : "var(--axis)";
       return `<b>${g}</b><span class="ink2"><i class="dot" style="background:${c}"></i>${v ? U.esc(Data.name(v.target_id || v.task_id, w)) + " · " + U.span(v.start_utc, v.end_utc) : "空闲"}</span>`;
     }).join("");
-    return `<div style="display:flex;justify-content:space-between;align-items:baseline;margin:14px 0 4px"><b>${U.hm(s.t)} 的${schematic ? "阵列示意" : "地面阵列"}</b><span class="tiny muted">${active.some(v => v.group === "F32") ? "全阵 F32" : active.length ? "拆成 8 台组" : "无观测"}</span></div>
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="阵列各望远镜此刻在看什么" style="display:block;width:100%;max-width:360px;margin:0 auto">
-        ${schematic ? ArraySketch.background : SiteBG.svg(px, py, {dot: 1.1})}${dots}
+    const state = active.some(v => v.group === "F32") ? "全阵 F32" : active.length ? "拆成 8 台组" : "无观测";
+    return `<div class="tn-array-head">${ArrayLabels.buttons()}<span><b class="num">${U.hm(s.t)}</b> <span class="small muted">${state}</span></span></div>
+      <svg viewBox="${schematic ? "-6 -4 352 338" : `0 0 ${W} ${H}`}" role="group" aria-label="阵列各望远镜此刻在看什么" class="tn-array-map${view.quiet ? " is-quiet" : ""}">
+        ${schematic ? ArraySketch.background : SiteBG.svg(map.px, map.py, {dot: 1.1})}${dots}
         ${schematic ? "" : `
         <path d="M${W - 20 - bar} ${H - 12}h${bar}M${W - 20 - bar} ${H - 16}v8M${W - 20} ${H - 16}v8" style="stroke:var(--faint);fill:none"/>
         <text x="${W - 20 - bar / 2}" y="${H - 18}" text-anchor="middle" style="font-size:10px;fill:var(--muted)">250 m</text>
-        <path d="M${W - 12} 34V14M${W - 16} 20L${W - 12} 13L${W - 8} 20" style="stroke:var(--faint);fill:none"/><text x="${W - 16}" y="46" style="font-size:10px;fill:var(--muted)">北</text>`}
+        <path d="M${W - 23} 34V14M${W - 27} 20L${W - 23} 13L${W - 19} 20" style="stroke:var(--faint);fill:none"/><text text-anchor="middle" x="${W - 23}" y="46" style="font-size:10px;fill:var(--muted)">北</text>`}
       </svg>
-      <div style="display:grid;grid-template-columns:40px minmax(0,1fr);gap:5px 10px;font-size:12.5px;margin-top:6px">${rows}</div>
-      ${tel != null ? `<div class="tn-arr-pick"><span>已选 <b>${TNSky.telLabel(tel)}</b>（${TNSky.groupOf(tel)}）：${schematic ? "天空图突出该组轨迹和转台路线。" : "天空图上突出它的轨迹，转台按它画。"}</span><span><button type="button" class="mini-toggle" data-act="tnTab" data-arg="sky">到天空图看 →</button><button type="button" class="mini-toggle" data-act="tnTel" data-arg="">取消</button></span></div>` : ""}
-      <p class="note">圆点里的字母是所属 8 台组，颜色是正在看的源，空心为空闲。${schematic ? "编号和位置仅作示意。点圆点可在天空图查看所属组的轨迹。" : "点一台可在天空图上只看它的轨迹和转台。虚线圈是建设中的 33—36 号。浅色底图是 LHAASO 的 KM2A 探测器和 WCDA 水池。"}</p>`;
+      <div class="tn-array-rows" style="display:grid;grid-template-columns:40px minmax(0,1fr);gap:5px 10px;font-size:12.5px;margin-top:6px">${rows}</div>
+      ${tel != null ? `<div class="tn-arr-pick"><span><b>${view.both(tel)}</b> · ${TNSky.groupOf(tel)}</span><span><button type="button" class="mini-toggle" data-act="tnTab" data-arg="sky">看轨迹 →</button><button type="button" class="mini-toggle" data-act="tnTel" data-arg="">取消</button></span></div>` : ""}
+      ${view.legend()}`;
   },
 
   pointView(w, T, m, s){
@@ -4453,6 +4487,7 @@ App.screens.tonight = {
 
   detail(w, T, m, s){
     const v = (T.visits || []).find(x => x.visit_id === s.sel);
+    if (!v && s.tab === "array") return "";
     if (!v) return `<p class="note" style="border-top:1px solid var(--rule);padding-top:10px;margin-top:14px">点时间轴上的色块，这里显示这段观测的详情。</p>`;
     const p = v.pointing || {}, wb = p.wobble || {}, e = v.expected || {};
     const z = v.zenith_deg || [], az = v.azimuth_deg || [];
@@ -4570,7 +4605,10 @@ const TNSky = {
   // 选中的望远镜（台号），null 为全部；和“阵列”页签里点的是同一个，记在本机
   // 四排旧示意图和内部工作台都曾保存裸数字，不能在不同图里复用。
   telKey: globalThis.LACT_PUBLIC ? "tn-sky-sketch-v2" : "tn-sky-tel",
-  telLabel(n){ return (globalThis.LACT_PUBLIC ? "示意 " : "") + n + " 号"; },
+  telLabel(n){
+    const view = ArrayLabels.view();
+    return view.quiet ? "所选台" : (globalThis.LACT_PUBLIC ? "示意 " : "") + view.name(n);
+  },
   tel(){ const n = U.store.get(TNSky.telKey, null); return TELS.some(t => t[0] === n) ? n : null; },
   groupOf(n){ return TELS.find(t => t[0] === n)?.[3] || null; },
   // 一段观测或转动有没有这台：给了名单（telescopes / members）按名单，没给按组（F32 算全部）
@@ -4593,15 +4631,14 @@ const TNSky = {
       ? `<svg viewBox="0 0 12 12" width="11" height="11"><path d="M1.5 10Q6 .5 10.5 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`
       : `<svg viewBox="0 0 12 12" width="11" height="11"><circle cx="6" cy="6" r="3.1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 .5V3.2M6 8.8v2.7M.5 6h2.7M8.8 6h2.7" stroke="currentColor" stroke-width="1.3"/></svg>`;
   },
-  // 和亮星一样的小字开关；轨迹或转台开着时后面跟一个望远镜选择
+  // 天空图只读阵列的选台和编号偏好。
   controls(mount){
     const chip = (id, label, what) => {
       const on = TNSky.layer(id);
       return `<button type="button" class="mini-toggle" data-act="tnSkyLayer" data-arg="${id}" aria-pressed="${on}" title="${on ? "隐藏" : "显示"}${what}"><span class="sym ic" aria-hidden="true">${TNSky.icon(id)}</span>${label}</button>`;
     };
-    const tel = TNSky.tel(), pick = TNSky.layer("tracks") || (mount && TNSky.layer("mount"))
-      ? `<select class="mini-select" data-change="tnTel" aria-label="按哪台望远镜画" title="选一台：只突出它的轨迹${mount ? "，转台按它画" : ""}；也可以在“阵列”页签里点">
-          <option value="">全部望远镜</option>${TELS.map(([n, , , g]) => `<option value="${n}"${n === tel ? " selected" : ""}>${TNSky.telLabel(n)} · ${g}</option>`).join("")}</select>` : "";
+    const tel = TNSky.tel(), showTel = TNSky.layer("tracks") || (mount && TNSky.layer("mount"));
+    const pick = showTel && tel != null ? `<span class="tiny muted tn-follow-tel" title="跟随阵列选台">${TNSky.telLabel(tel)} · ${TNSky.groupOf(tel)}</span>` : "";
     return `<span class="tn-star-tools">${chip("tracks", "计划轨迹", "今晚的计划指向轨迹")}${mount ? chip("mount", "转台", "转台的转动路线、停车位、禁行区和此刻指向") : ""}${pick}</span>`;
   },
   replayLosses(w, T){
@@ -4791,7 +4828,7 @@ const TNSky = {
       if (!poses.has(key)) poses.set(key, []);
       poses.get(key).push(group);
     }
-    const cursors = [...poses].map(([xy, groups]) => `<g data-tn-mount-cursor class="tn-sky-cursor" transform="translate(${xy})"><circle r="8.5"/><path d="M-12 0H12M0-12V12"/>${tel != null ? `<text x="10" y="-7">${TNSky.telLabel(tel)}</text>` : poses.size > 1 ? `<text x="10" y="-7">${groups.join("、")}</text>` : ""}</g>`).join("");
+    const cursors = [...poses].map(([xy, groups]) => `<g data-tn-mount-cursor class="tn-sky-cursor" transform="translate(${xy})"><circle r="8.5"/><path d="M-12 0H12M0-12V12"/>${tel != null ? (globalThis.LACT_PUBLIC || ArrayLabels.view().quiet ? "" : `<text x="10" y="-7">${TNSky.telLabel(tel)}</text>`) : poses.size > 1 ? `<text x="10" y="-7">${groups.join("、")}</text>` : ""}</g>`).join("");
     return {sector, routes: path, tel, own, moved: routes.length,
       points: `<rect data-tn-mount-parking class="tn-sky-parking" x="${px - 3.5}" y="${py - 3.5}" width="7" height="7" rx="1"><title>停车位${tel != null ? `（${TNSky.telLabel(tel)}）` : ""}</title></rect>${cursors}`};
   }
@@ -4802,12 +4839,73 @@ App.acts.tnSkyLayer = key => {
   App.render("side");
   document.querySelector(`[data-act="tnSkyLayer"][data-arg="${CSS.escape(key)}"]`)?.focus({preventScroll: true});
 };
-// 选望远镜：天空图的下拉和“阵列”页签里点圆点都走这里；在阵列图上再点一次同一台就取消
-App.acts.tnTel = (value, el) => {
-  const n = value === "" || value == null ? null : +value, select = el?.tagName === "SELECT";
-  U.store.set(TNSky.telKey, !select && n === TNSky.tel() ? null : n);
+// 公开图只从扇区与组生成示意编号。两种显示方式共用同一个选点，和内部台号偏好分开保存。
+const SketchLabels = {
+  mode: U.store.get("tn-sketch-label", "sim") === "site" ? "site" : "sim",
+  quiet: U.store.get("tn-sketch-quiet", false) === true,
+  name(id, mode = SketchLabels.mode){
+    return mode === "site" ? `${(id-1) % SUB.length + 1}-${Math.ceil(id / SUB.length)}` : "Tel" + id;
+  },
+  both(id){ return `示意 Tel${id} · ${SketchLabels.name(id, "site")}`; },
+  // 外圈标在外侧，内圈标在内侧，避开相邻圆点和选中光环。
+  caption(id, x, y){
+    const dx = x - 170, dy = y - 165, radius = Math.hypot(dx, dy);
+    const side = Math.abs(dy) < radius * .4, direction = radius > 115 ? 1 : -1;
+    const u = x + direction * (side ? 22 * Math.sign(dx) : 12 * dx / radius);
+    const v = y + direction * (side ? 12 * dy / radius : 20 * Math.sign(dy));
+    return `<g class="tel-caption"><text data-tel-name="${id}" x="${u.toFixed(1)}" y="${(v + 3).toFixed(1)}" text-anchor="middle" class="tel-name" font-size="9.5">${SketchLabels.mode === "sim" ? id : SketchLabels.name(id)}</text></g>`;
+  },
+  legend(){
+    return `<div class="tn-array-key"><span><i></i>空闲</span><span>阵列示意 · 按组看轨迹</span>
+      <button type="button" class="mini-toggle" data-act="arrayHelp" aria-expanded="${!!SketchLabels.help}">图例说明 ${SketchLabels.help ? "−" : "+"}</button></div>
+      ${SketchLabels.help ? '<p class="note">编号和位置仅作示意。Telx 显示顺序号，x-x 显示组号和组内序号（A 至 D 对应 1 至 4）。再点已选项可隐藏编号。颜色表示正在观测的源，点圆点可在天空图查看该组轨迹。</p>' : ""}`;
+  }
+};
+const ArrayLabels = {
+  view(){ return globalThis.LACT_PUBLIC ? SketchLabels : TelView; },
+  buttons(){
+    const view = ArrayLabels.view();
+    const options = [["sim","Telx","模拟编号，例如 Tel1"],["site","x-x",globalThis.LACT_PUBLIC ? "示意组号与组内序号，例如 1-1" : "望远镜编号，例如 1-1"]];
+    return `<div class="tn-label-control" role="group" aria-label="阵列编号"><span>编号</span>${options.map(([key, text, label]) => {
+      const on = !view.quiet && view.mode === key;
+      return `<button type="button" data-act="telMode" data-arg="${key}" aria-pressed="${on}" aria-label="${label}" title="${label}，${on ? "再点隐藏编号" : "点选切换"}"><i aria-hidden="true"></i>${text}</button>`;
+    }).join("")}</div>`;
+  },
+};
+App.acts.arrayHelp = () => {
+  const view = ArrayLabels.view();
+  view.help = !view.help;
   App.render("side");
-  if (select) document.querySelector('[data-change="tnTel"]')?.focus({preventScroll: true});
+  document.querySelector('[data-act="arrayHelp"]')?.focus({preventScroll:true});
+};
+document.addEventListener("keydown", event => {
+  if (!event.target.matches?.(".tn-array-map .tel-point") || !["Enter", " "].includes(event.key)) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  const id = event.target.dataset.arg;
+  App.acts.tnTel(id);
+  document.querySelector(`.tel-point[data-arg="${id}"]`)?.focus({preventScroll:true});
+});
+App.acts.telMode = mode => {
+  if (!["site", "sim"].includes(mode)) return;
+  const view = ArrayLabels.view();
+  // 隐藏图层不清空选台和编号偏好，输入和回报仍需明确标出每台设备。
+  if (globalThis.LACT_PUBLIC || (App.state.route === "tonight" && TN.st().tab === "array")) {
+    view.quiet = !view.quiet && view.mode === mode;
+    U.store.set(globalThis.LACT_PUBLIC ? "tn-sketch-quiet" : "tn-array-quiet", view.quiet);
+  }
+  view.mode = mode;
+  U.store.set(globalThis.LACT_PUBLIC ? "tn-sketch-label" : "tel-label", mode);
+  if (globalThis.LACT_PUBLIC || App.state.route === "tonight") App.render("side");
+  else keepY(App.render);
+  document.querySelector(`[data-act="telMode"][data-arg="${mode}"]`)?.focus({preventScroll:true});
+};
+
+// 阵列中再点一次当前台即取消。
+App.acts.tnTel = value => {
+  const n = value === "" || value == null ? null : +value;
+  U.store.set(TNSky.telKey, n === TNSky.tel() ? null : n);
+  App.render("side");
 };
 
 /* 当夜天空图和指向图上的亮星：默认关，开关和指向图的星等上限记在本机。天空图的上限和“源与窗口”的台站天空共用。 */
@@ -6182,13 +6280,15 @@ App.screens.report = {
   table(w, rows){
     const replay=Data.isReplay(w), all=RP.showAll(w), sorted=rows.sort(U.by(r=>U.ms((r.plan?r.plan.r:r.rep).start_utc)));
     const shown = all ? sorted : sorted.filter(r => RP.status(r).k !== "ok").slice(0, 30);
+    let missingTel = null;
     const body = shown.map(r => {
       const p = r.plan, x = r.rep, st = RP.status(r), v = p ? p.v : x;
       const ds = p && x ? (U.ms(x.start_utc) - U.ms(p.r.start_utc)) / 6e4 : null;
       const miss = !globalThis.LACT_PUBLIC && p && x ? TE.memOf(p.v).filter(id => !(x.members || []).includes(id)) : [];
+      if (miss.length && missingTel == null) missingTel = miss[0];
       const memberLabel = globalThis.LACT_PUBLIC && x
         ? (Number.isInteger(x.public_member_count) ? x.public_member_count + " 台" : "—")
-        : miss.length ? `<span class="warn">缺 ${miss.join("、")}</span>` : x ? "齐" : "";
+        : miss.length ? `<span class="warn">缺 ${U.esc(miss.map(id => TelView.name(id)).join("、"))}</span>` : x ? "齐" : "";
       return `<tr title="run 编号 ${U.esc((x && x.run_id) || (p && p.run_id) || v.visit_id)}"><td style="white-space:nowrap"><i class="dot" style="background:${Data.color(v.task_id, w)}"></i>${U.esc(Data.name(v.target_id || v.task_id, w))}</td>
         <td>${v.group}</td><td class="num">${p ? U.span(p.r.start_utc, p.r.end_utc) : "—"}</td><td class="num">${x ? U.span(x.start_utc, x.end_utc) : "—"}</td>
         <td class="n">${ds == null ? "—" : (ds > 0 ? "+" : "") + U.n(ds, 1)}</td>
@@ -6198,7 +6298,7 @@ App.screens.report = {
     }).join("");
     const okCount = sorted.filter(r => RP.status(r).k === "ok").length;
     if (!all && !shown.length) return `<p class="rp-allok"><span class="vmark ok" aria-hidden="true">✓</span><b>${rows.length} 段全部完成</b><span class="muted">没有缺报、部分完成或质量问题</span><a href="#" data-act="rpAll">逐段列出</a></p>`;
-    return `<div class="scroll-x"><table class="t"><thead><tr><th>源</th><th>组</th><th>计划</th><th>${replay?"模拟执行":"实际"}</th><th class="n">开始偏差 min</th><th class="n">GTI min</th><th class="n">活时间</th><th>成员</th><th>判定</th></tr></thead><tbody>${body}</tbody></table></div>
+    return `${missingTel == null ? "" : TelView.buttons(missingTel)}<div class="scroll-x"><table class="t"><thead><tr><th>源</th><th>组</th><th>计划</th><th>${replay?"模拟执行":"实际"}</th><th class="n">开始偏差 min</th><th class="n">GTI min</th><th class="n">活时间</th><th>成员</th><th>判定</th></tr></thead><tbody>${body}</tbody></table></div>
       <p class="note">${all ? `显示全部 ${rows.length} 段 · <a href="#" data-act="rpAll">只看有问题的</a>` : `只列有问题的 ${shown.length} 段；另有 ${okCount} 段正常完成 · <a href="#" data-act="rpAll">显示全部</a>`} · run 编号在每行的悬停提示里</p>`;
   },
   ledger(w){
