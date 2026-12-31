@@ -777,6 +777,13 @@ input.hm{width:92px;padding:4px 6px;border:1px solid var(--border2);border-radiu
 .tt-legend i.tt-park{background:var(--accent);width:8px}
 .tt-legend .tt-dashed{border-top:1.5px dashed var(--faint);border-radius:0;height:0;vertical-align:3px}
 .tt-cursor-label{display:block;min-height:1.6em;text-align:center;font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted);margin-top:2px}
+.tt-source-track{fill:none;stroke:var(--ink);stroke-width:1;stroke-dasharray:1 2.5;stroke-linecap:round}
+.tt-legend .tt-center-key{border-top:1.5px dotted var(--ink);border-radius:0;height:0;vertical-align:3px}
+.tt-wobble-view{display:flex;align-items:center;gap:10px;border-top:1px solid var(--rule);margin-top:7px;padding-top:5px;color:var(--ink2);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.tt-wobble-view svg{width:68px;flex:none}
+.tt-wobble-view [data-tt-pa].is-active{stroke:var(--ink);stroke-width:1.6}
+.tt-wobble-view b{font-weight:600}
+.tt-wobble-view span{color:var(--muted);font-size:11px}
 
 /* 时间轴里的转台行和方位行 */
 .tt-layer-bg{fill:var(--sunk)}
@@ -831,6 +838,27 @@ table.t.tt-tbl td{vertical-align:top}
   table.t.tt-tbl .tt-loss-minutes::after{content:" 分钟"}
 }
 @media (max-width:600px){.tt-align{margin-left:0}}
+
+/* 观测方式跟随手排块。未启用 Wobble 时只保留一个切换控件。 */
+.mp-edit .seg button{padding:5px 11px}
+.mp-edit .seg button[aria-pressed=true]{color:var(--accent)}
+.mp-wobble{flex:1 1 100%;min-width:0;background:var(--sunk);border:1px solid var(--rule);border-radius:10px;padding:11px 14px;display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+.mp-w-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+.mp-w-controls label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.mp-w-controls input[type=number]{width:68px;font-variant-numeric:tabular-nums}
+.mp-w-steps{min-width:0;border-top:1px solid var(--rule);padding-top:8px}
+.mp-w-steps summary{color:var(--accent);cursor:pointer;font-size:12.5px;font-weight:550}
+.mp-w-steps summary span{white-space:nowrap}
+.mp-card .mp-table tr:has(.mp-sub) td:nth-child(7){white-space:normal;min-width:8em}
+.mp-w-steps table.t{font-size:12px;margin-top:7px;background:var(--card);font-variant-numeric:tabular-nums}
+@media (max-width:600px){
+  .mp-edit{gap:9px 12px}
+  .mp-edit>b{flex-basis:100%}
+  .mp-wobble{padding:10px}
+  .mp-w-controls{gap:7px 10px}
+  .mp-edit .seg button{padding:6px 9px}
+  .mp-w-controls input[type=number]{width:60px}
+}
 
 /* —— 源与窗口 —— */
 .win-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:14px}
@@ -9016,6 +9044,69 @@ const WBWindows = (() => {
 
 App.acts.wbFocusWindow = id => WBWindows.focusSource(id);
 
+/* ==== 52x-manual-wobble.js ==== */
+"use strict";
+// 公开版手排保留一个可拖动的源块。只有预览、转台检查和文件导出使用展开后的指向。
+const WBManualWobble = (() => {
+  const rad = Math.PI / 180;
+  const wrap = x => (x % 360 + 360) % 360;
+  const direction = pa => ({0:"北", 90:"东", 180:"南", 270:"西"})[wrap(pa)] ?? String(+wrap(pa).toFixed(6)) + "°";
+  const initial = () => ({offset_deg:WBPolicy.get("wobble").offset_deg, pa_deg:0, mode:"fixed", interval_min:20});
+
+  // 用户指定的公开版手排预留（秒），含转向和停稳。不是转台实测参数。
+  const transition = Object.freeze({min:10, max:30, defaultSeconds:30});
+
+  function settings(w, minRun, star = false) {
+    const {offset_deg, pa_deg, mode, interval_min, transition_seconds = transition.defaultSeconds} = w;
+    if (!Number.isFinite(offset_deg) || offset_deg <= 0 || offset_deg >= 180) throw Error("Wobble 偏移角须大于 0° 且小于 180°");
+    if (!Number.isFinite(pa_deg) || pa_deg < 0 || pa_deg > 360) throw Error("位置角应在 0° 到 360° 之间");
+    if (!["fixed","rotate"].includes(mode)) throw Error("请指定固定方向或自动轮换");
+    if (!Number.isSafeInteger(interval_min) || interval_min < minRun) throw Error("轮换间隔至少为 " + minRun + " 分钟，请填整数");
+    const timed = mode === "rotate" && !star;
+    if (timed && (!Number.isSafeInteger(transition_seconds) || transition_seconds < transition.min || transition_seconds > transition.max))
+      throw Error(`转向与稳定合计须为 ${transition.min}–${transition.max} 秒，请填整数`);
+    return {offset_deg, pa_deg:pa_deg % 360, mode, interval_min, ...(timed ? {transition_seconds} : {})};
+  }
+
+  // 以源为原点，在球面上沿位置角（北 0°，东 90°）走 offset_deg。
+  // 在源的局部坐标系中先求径向、东向和北向分量，避免高赤纬时除以 cos(dec)。
+  function offset(center, offset_deg, pa_deg) {
+    const d = center.dec_deg * rad, r = offset_deg * rad, p = pa_deg * rad;
+    const north = Math.sin(r) * Math.cos(p), east = Math.sin(r) * Math.sin(p);
+    const x = Math.cos(r) * Math.cos(d) - north * Math.sin(d);
+    const z = Math.cos(r) * Math.sin(d) + north * Math.cos(d);
+    return {ra_deg:wrap(center.ra_deg + Math.atan2(east, x) / rad), dec_deg:Math.atan2(z, Math.hypot(x, east)) / rad};
+  }
+
+  function expand(date, blocks, minRun = 5) {
+    return blocks.flatMap(b => {
+      if (!b.wobble) return [b];
+      const {src, start, end} = b;
+      if (!Number.isFinite(end - start) || end <= start || end - start > 86400000) throw Error("Wobble 时段须为一天以内的正时长");
+      const w = settings(b.wobble, minRun, src.kind === "star");
+      const [ra_deg, dec_deg] = src.kind === "star"
+        ? globalThis.WBTurntableAstro.properMotion(src, Date.parse(date + "T00:00:00+08:00") / 1000)
+        : [src.ra_deg, src.dec_deg];
+      const center = {ra_deg, dec_deg};
+      const step = w.mode === "rotate" ? w.interval_min * 60000 : end - start;
+      const parts = [];
+      for (let a = start; a < end;) {
+        const k = parts.length, pa_deg = wrap(w.pa_deg + 90 * (k % 4));
+        // 不改变手排的截止时间。过短的尾段沿用上一方向。
+        const stop = end - (a + step) < minRun * 60000 ? end : a + step;
+        const pointing = {...src, ...offset(center, w.offset_deg, pa_deg), center,
+          wobble:{offset_deg:w.offset_deg, pa_deg, ...(w.transition_seconds != null ? {transition_seconds:w.transition_seconds} : {})}};
+        parts.push({id:b.id + ":" + k, parentId:b.id, src:pointing, start:a, end:stop});
+        a = stop;
+      }
+      return parts;
+    });
+  }
+  return {initial, settings, direction, offset, expand, transition};
+})();
+globalThis.WBManualWobble = WBManualWobble;
+if (typeof module === "object" && module.exports) module.exports = WBManualWobble;
+
 /* ==== 53-manual.js ==== */
 "use strict";
 /* 公开版“源与窗口 → 某一晚”里的手排演示：把源排进一条时间轴，拖动改时间、拖右边缘改时长，
@@ -9041,6 +9132,8 @@ const WBManual = (() => {
   const color = (date, id) => PALETTE[[...new Set((plans[date] || []).map(b => b.src.id))].indexOf(id) % PALETTE.length] || PALETTE[0];
   // 亮星（56-stars.js 排进来的，src.kind = "star"）按亮星的条件算可见：月光下也行，天顶角上限 80°，离月另有占位值
   const isStar = src => src?.kind === "star";
+  // 旧草稿没有换向预留。预览和再次导出都使用当前手排的默认值。
+  const wobbleOf = b => b.wobble && WBManualWobble.settings(b.wobble, minRun(), isStar(b.src));
   // 图上用短名：亮星取中文名（去掉括号里的俗名，如“河鼓二”），表里仍写全名
   const shortName = src => isStar(src) ? (String(src?.name || "").split(" · ")[1] || src?.name || "").replace(/（.*）$/, "") : src?.name || "";
   // 转台图的配色和名字跟手排时间轴一致
@@ -9093,11 +9186,11 @@ const WBManual = (() => {
   // 转台把这一段截短时，实际跟踪的那几截里的仰角范围；没截短返回 null
   function trackedAltitudes(date, plan, b) {
     if (!plan || plan.errors?.length) return null;
-    const pieces = (plan.tracking || []).filter(v => v.id === b.id && v.end > v.start).sort((x, y) => x.start - y.start);
+    const pieces = (plan.tracking || []).filter(v => (v.parentId ?? v.id) === b.id && v.end > v.start).sort((x, y) => x.start - y.start);
     const kept = pieces.reduce((sum, v) => sum + v.end - v.start, 0);
     if (kept >= (b.end - b.start) / 1000 - 0.5) return null;
     if (!pieces.length) return {none: true, text: "转台没有跟踪", tip: "这一段转台整段截掉，原因见转台安排"};
-    const ranges = pieces.map(v => ({v, r: altitudes(date, b.src, v.start * 1000, v.end * 1000)})).filter(x => x.r);
+    const ranges = pieces.map(v => ({v, r: altitudes(date, v.source, v.start * 1000, v.end * 1000)})).filter(x => x.r);
     if (!ranges.length) return null;
     const lo = Math.min(...ranges.map(x => x.r.min)), hi = Math.max(...ranges.map(x => x.r.max));
     return {text: `实际跟踪 ${deg(lo)}—${deg(hi)}`,
@@ -9126,13 +9219,19 @@ const WBManual = (() => {
     return {trajectoryName, ...(!completeMotion && catalogPosition ? pmFields(star) : {})};
   }
 
-  function turntable(date, blocks, precise = false) {
-    return WBTurntablePanel.evaluate(date, blocks.map(b => ({...b, src: {...b.src, ...starCatalogFields(b.src), ...pmFields(b.src)}})), precise);
+  const minRun = () => WBPolicy.get("min_run");
+  function pointings(date, blocks) {
+    const full = blocks.map(b => ({...b, src: {...b.src, ...starCatalogFields(b.src), ...pmFields(b.src)}}));
+    return WBManualWobble.expand(date, full, minRun());
   }
+  function turntable(date, blocks, precise = false) {
+    return WBTurntablePanel.evaluate(date, pointings(date, blocks), precise);
+  }
+  const wobbleText = w => w ? `${w.offset_deg}° · ${WBManualWobble.direction(w.pa_deg)}${w.mode === "rotate" ? `起轮换 · ${w.interval_min} 分钟` : ""}` : "中心跟踪";
 
   /* 打到几 σ（WBDetect 的简单估计，灵敏度占位）：块里每个取样点看得到就按那一刻的天顶角累计 */
   function detect(date, b) {
-    if (typeof WBDetect === "undefined") return null;
+    if (typeof WBDetect === "undefined" || b.wobble) return null;
     const g = geo(date, b.src), members = WBWindows.members?.(b.src.id);
     if (!g?.zenith?.length || !members) return null;
     const step = (WBPolicy.display()?.window_step_min || 1) * MIN, wins = (g.windows || []).map(w => [U.ms(w.start_utc), U.ms(w.end_utc)]);
@@ -9160,7 +9259,17 @@ const WBManual = (() => {
       const msgs = [], dur = (b.end - b.start) / MIN, g = geo(date, b.src), prev = blocks[i - 1];
       const lost = Math.round(dur - visibleMin(g, b.start, b.end));
       const why = isStar(b.src) && typeof WBStars !== "undefined" ? `亮星条件：太阳、天顶角 ≤ ${WBStars.COND.zenith}°、离月 ≥ ${WBStars.COND.moon}°` : "暗夜、天顶角或离月";
-      if (lost > 0) msgs.push(lost >= dur ? `整段不满足观测条件（${why}）` : `有 ${lost} 分钟不满足观测条件`);
+      if (b.wobble) {
+        // 用源和指向共同满足条件的时间，避免两边同一分钟都不合格时重复计数。
+        const visible = pointings(date, [b]).reduce((sum, p) => {
+          const pg = geo(date, p.src);
+          return sum + (g?.windows || []).reduce((n, w) =>
+            n + visibleMin(pg, Math.max(p.start, U.ms(w.start_utc)), Math.min(p.end, U.ms(w.end_utc))), 0);
+        }, 0);
+        const missing = Math.round(dur - visible);
+        if (missing > 0) msgs.push(missing >= dur ? "整段不满足观测条件" : `有 ${missing} 分钟不满足观测条件`);
+        if (b.wobble.offset_deg > WBPolicy.get("camera").fov_radius_deg) msgs.push("源中心在相机视场外");
+      } else if (lost > 0) msgs.push(lost >= dur ? `整段不满足观测条件（${why}）` : `有 ${lost} 分钟不满足观测条件`);
       if (dur < minVisit()) msgs.push(`短于最短观测 ${minVisit()} 分钟`);
       if (prev && b.start < prev.end) msgs.push(`和 ${prev.src.name} 重叠`);
       out.set(b.id, msgs);
@@ -9228,8 +9337,16 @@ const WBManual = (() => {
       const pts = g.zenith.map((z, i) => [X(g.start_ms + i * step), Y(z), g.start_ms + i * step]);
       s += `<polyline points="${pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ")}" fill="none" stroke="${c}" stroke-width="1.2" stroke-dasharray="3 3" opacity=".8"/>`;
       for (const blk of blocks.filter(x => x.src.id === id)) {
-        const seg = pts.filter(p => p[2] >= blk.start && p[2] <= blk.end);
-        if (seg.length > 1) s += `<polyline points="${seg.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ")}" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round"/>`;
+        for (const part of pointings(date, [blk])) {
+          const track = geo(date, part.src);
+          if (!track?.zenith?.length) continue;
+          const seg = [];
+          track.zenith.forEach((z,i) => {
+            const t = track.start_ms + i * step;
+            if (t >= part.start && t <= part.end) seg.push(`${X(t).toFixed(1)},${Y(z).toFixed(1)}`);
+          });
+          if (seg.length > 1) s += `<polyline points="${seg.join(" ")}" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round"/>`;
+        }
       }
       // 源名写在最高点上方；按字宽估算，别让名字出了图的左右边
       const nm = shortName(src), top = pts.reduce((m, p) => p[1] < m[1] ? p : m, pts[0]), half = textWidth(nm) / 2;
@@ -9245,7 +9362,7 @@ const WBManual = (() => {
       const from = X(segment.start * 1000), to = X(segment.end * 1000);
       return `<rect x="${from}" y="${y}" width="${Math.max(1, to - from)}" height="${height}" ${attr}><title>${U.esc(label)}</title></rect>`;
     };
-    for (const v of plan.tracking || []) s += overlay(v, `fill="${color(date, v.source?.id)}"`, `${v.source?.name || "跟踪"} · ${WBTurntablePanel.displayTime(v.start)}—${WBTurntablePanel.displayTime(v.end)}`);
+    for (const v of plan.tracking || []) s += overlay(v, `fill="${color(date, v.source?.id)}"`, `${v.source?.name || "跟踪"} · ${wobbleText(v.source?.wobble)} · ${WBTurntablePanel.displayTime(v.start)}—${WBTurntablePanel.displayTime(v.end)}`);
     // 转动灰色、退缆琥珀色、等待浅色虚框；截掉的时段在转台行里留空（悬停看原因），在手排色块上盖斜纹
     for (const v of plan.segments || []) {
       if (v.type === "track") continue;
@@ -9258,13 +9375,16 @@ const WBManual = (() => {
     for (const v of cuts) s += overlay(v, 'class="tt-layer-cut"', `截短 · ${WBTurntablePanel.displayTime(v.start)}—${WBTurntablePanel.displayTime(v.end)} · ${v.reason}`, 214, 17);
     for (const blk of blocks) {
       const c = color(date, blk.src.id), msgs = status.get(blk.id) || [], w = Math.max(3, X(blk.end) - X(blk.start)), on = blk.id === sel;
-      const mine = cuts.filter(v => v.end * 1000 > blk.start && v.start * 1000 < blk.end);
-      const cutText = mine.map(v => `转台截短 ${hm(v.start * 1000)}—${hm(v.end * 1000)}（${v.reason}）`);
+      const mine = cuts.filter(v => (v.parentId ?? v.blockId) === blk.id && v.end * 1000 > blk.start && v.start * 1000 < blk.end);
+      const cutTime = plan.wobbleAlignmentSeconds ? WBTurntablePanel.displayTime : t => hm(t * 1000);
+      const cutText = mine.map(v => `转台截短 ${cutTime(v.start)}—${cutTime(v.end)}（${v.reason}）`);
       const alt = altitudes(date, blk.src, blk.start, blk.end);
-      const tip = `${blk.src.name} · ${hm(blk.start)}—${hm(blk.end)} · ${Math.round((blk.end - blk.start) / MIN)} 分钟${alt ? ` · 仰角 ${altText(alt)}` : ""}${[...msgs, ...cutText].length ? " · " + [...msgs, ...cutText].join("；") : ""}`;
+      const tip = `${blk.src.name} · ${hm(blk.start)}—${hm(blk.end)} · ${Math.round((blk.end - blk.start) / MIN)} 分钟${blk.wobble ? " · Wobble " + wobbleText(blk.wobble) : ""}${alt ? ` · 源仰角 ${altText(alt)}` : ""}${[...msgs, ...cutText].length ? " · " + [...msgs, ...cutText].join("；") : ""}`;
+      const ticks = blk.wobble?.mode === "rotate" ? pointings(date, [blk]).slice(1).map(p =>
+        `<path d="M${X(p.start)} 178v5m0 18v5" stroke="white" opacity=".9" pointer-events="none"/>`).join("") : "";
       const veil = mine.map(v => { const a0 = Math.max(X(blk.start), X(v.start * 1000)), a1 = Math.min(X(blk.end), X(v.end * 1000)); return a1 > a0 ? `<rect x="${a0.toFixed(1)}" y="178" width="${(a1 - a0).toFixed(1)}" height="28" fill="url(#tt-cut-hatch)" pointer-events="none"/>` : ""; }).join("");
       s += `<g class="mp-block${msgs.length ? " is-bad" : ""}${on ? " is-sel" : ""}" data-mp-block="${blk.id}"><title>${U.esc(tip)}</title>
-        <rect x="${X(blk.start)}" y="178" width="${w}" height="28" rx="4" fill="${c}"/>${veil}
+        <rect x="${X(blk.start)}" y="178" width="${w}" height="28" rx="4" fill="${c}"/>${veil}${ticks}
         ${w > 30 ? `<text x="${X(blk.start) + 6}" y="196" class="mp-label">${U.esc(fit(shortName(blk.src), w - 10))}</text>` : ""}
         <rect class="mp-edge" data-mp-edge="1" x="${X(blk.end) - 5}" y="178" width="8" height="28" fill="transparent"/></g>`;
     }
@@ -9283,9 +9403,9 @@ const WBManual = (() => {
     };
     return `<div class="scroll-x"><table class="t mp-table"><thead><tr><th>#</th><th>源</th><th>北京时间</th><th title="几何仰角（不计大气折射）：开始 → 段内最高（过中天时）→ 结束，悬停看时刻和最低值。转台截短时第二行是实际跟踪的仰角范围">仰角</th><th class="num">分钟</th><th class="num" title="这一段估计打到几 σ（整阵，灵敏度为占位）；* 表示超出事例不足 10 个">σ（估）</th><th title="手排段的暗夜、天顶角、离月等检查。转台能否跟踪见下方转台安排。">观测条件</th><th></th></tr></thead><tbody>
       ${blocks.map((b, i) => { const msgs = status.get(b.id) || [];
-        return `<tr class="click${b.id === sel ? " sel" : ""}" data-act="mpSel" data-arg="${b.id}"><td class="num">${i + 1}</td><td><i class="mp-dot" style="background:${color(date, b.src.id)}"></i>${U.esc(b.src.name)}</td>
+        return `<tr class="click${b.id === sel ? " sel" : ""}" data-act="mpSel" data-arg="${b.id}"><td class="num">${i + 1}</td><td><i class="mp-dot" style="background:${color(date, b.src.id)}"></i>${U.esc(b.src.name)}${b.wobble ? `<div class="mp-sub">Wobble ${wobbleText(b.wobble)}</div>` : ""}</td>
         <td class="num">${hm(b.start)}—${hm(b.end)}</td>${altCell(b)}<td class="num">${Math.round((b.end - b.start) / MIN)}</td>
-        <td class="num">${isStar(b.src) ? '<span class="muted" title="恒星（强度干涉）不估">恒星</span>' : typeof WBDetect !== "undefined" ? WBDetect.sigmaText(detect(date, b)) : "—"}</td>
+        <td class="num">${isStar(b.src) ? '<span class="muted" title="恒星（强度干涉）不估">恒星</span>' : b.wobble ? '<span title="未计偏轴响应，不估算显著性">—</span>' : typeof WBDetect !== "undefined" ? WBDetect.sigmaText(detect(date, b)) : "—"}</td>
         <td>${msgs.length ? `<span class="danger">${U.esc(msgs.join("；"))}</span>` : '<span class="ok">可以</span>'}</td>
         <td><button type="button" class="btn" data-act="mpDel" data-arg="${b.id}" aria-label="删掉第 ${i + 1} 段">删掉</button></td></tr>`; }).join("")}</tbody></table></div>`;
   }
@@ -9299,12 +9419,59 @@ const WBManual = (() => {
       <span class="muted" title="${U.esc(WBDetect.note() + "。整阵口径，按每个时刻的天顶角累计，σ 随 √t 增长。≥ 表示低能没有测量、只算了测到的高能段，≈ 表示流强从更高能量往下外推，* 表示超出事例不足 10 个")}">（灵敏度占位，仅供量级参考）</span></p>`;
   }
 
-  function editor(date) {
+  function toggle(name, action, options, value) {
+    return `<div role="group" aria-label="${name}" class="seg">${options.map(([k,label]) =>
+      `<button type="button" data-act="${action}" data-arg="${k}" aria-pressed="${value === k}">${label}</button>`).join("")}</div>`;
+  }
+
+  function wobbleEditor(date, b, plan) {
+    const w = wobbleOf(b), rotate = w.mode === "rotate", parts = pointings(date, [b]);
+    const timed = w.transition_seconds != null, limits = WBManualWobble.transition;
+    const duration = seconds => +((seconds / 60).toFixed(2));
+    let kept = 0, skipped = 0;
+    const rows = parts.map(p => {
+      const tracks = plan.tracking.filter(v => v.id === p.id);
+      const seconds = tracks.reduce((s, v) => s + v.end - v.start, 0);
+      kept += seconds;
+      if (!seconds) skipped++;
+      const times = tracks.map(v => `${WBTurntablePanel.displayTime(v.start)}–${WBTurntablePanel.displayTime(v.end)}`).join("、");
+      const gap = tracks[0]?.transitionSeconds;
+      return `<tr data-mp-pointing><td>${WBManualWobble.direction(p.src.wobble.pa_deg)}</td>
+        <td>${hm(p.start)}–${hm(p.end)}</td>${timed ? `<td class="num${gap > w.transition_seconds ? " warn" : ""}">${gap == null ? "—" : gap + " 秒"}</td>` : ""}<td>${times || '<span class="warn">未跟踪</span>'}</td>
+        <td class="num">${duration(seconds)}</td><td class="num">${p.src.ra_deg.toFixed(5)}°</td><td class="num">${p.src.dec_deg.toFixed(5)}°</td></tr>`;
+    }).join("");
+    const order = parts.slice(0,6).map(p => WBManualWobble.direction(p.src.wobble.pa_deg)).join(" → ");
+    const merged = rotate && parts.at(-1).end - parts.at(-1).start > w.interval_min * MIN;
+    const timing = timed ? WBTurntablePanel.transitionText(plan.tracking.filter(t => t.parentId === b.id)) +
+      `先转向，再停稳。合计可设 ${limits.min}–${limits.max} 秒，超出按实际间隔扣除。` : "换向和对齐占用段内时间。";
+    return `<div class="mp-wobble">
+      <div class="mp-w-controls">
+        ${toggle("换向方式","mpCycle",[["fixed","固定方向"],["rotate","自动轮换"]],w.mode)}
+        <label>偏移 <input type="number" step="any" min="0" value="${w.offset_deg}" data-change="mpOffset" aria-label="偏移角（度）"> °</label>
+        ${rotate ? `<label>每 <input type="number" min="${minRun()}" step="1" value="${w.interval_min}" data-change="mpInterval" aria-label="轮换间隔（分钟）"> 分钟换向</label>` : ""}
+        ${timed ? `<label>转向＋稳定 <input type="number" min="${limits.min}" max="${limits.max}" step="1" value="${w.transition_seconds}" data-change="mpTransition" aria-label="转向与稳定合计（秒）"> 秒</label>` : ""}
+      </div>
+      <div class="mp-w-controls">
+        <span>${rotate ? "起始方向" : "偏移方向"}</span>
+        ${toggle("天球方向","mpPa",[[0,"北"],[90,"东"],[180,"南"],[270,"西"]],w.pa_deg)}
+        <label>位置角 <input type="number" step="any" min="0" max="360" value="${w.pa_deg}" data-change="mpPa" aria-label="位置角（度）"> °</label>
+        <span class="muted small">北为 0°，向东递增</span>
+      </div>
+      <details class="mp-w-steps"><summary>${order}${parts.length > 6 ? " …" : ""} · ${parts.length} 段 · <span>${WBTurntablePanel.trackingText(kept, duration((b.end - b.start) / 1000))}</span>${skipped ? ` <span class="warn">${skipped} 段未跟踪</span>` : ""}</summary>
+        <div class="scroll-x"><table class="t mp-table"><thead><tr><th>方向</th><th>手排时段</th>${timed ? '<th class="num">换向间隔</th>' : ""}<th>转台跟踪（北京时）</th><th>分钟</th><th>指向赤经</th><th>指向赤纬</th></tr></thead><tbody>${rows}</tbody></table></div>
+      </details>
+      ${rotate ? `<div class="small muted mp-w-note">${timing}${merged ? `不足 ${minRun()} 分钟的尾段沿用上一方向。` : ""}</div>` : ""}
+    </div>`;
+  }
+
+  function editor(date, plan) {
     const b = list(date).find(x => x.id === sel);
     if (!b) return "";
     return `<div class="mp-edit"><b><i class="mp-dot" style="background:${color(date, b.src.id)}"></i>${U.esc(b.src.name)}</b>
       <label>开始 <input type="time" step="300" value="${hm(b.start)}" data-change="mpStart" aria-label="开始时间（北京时间）"></label>
-      <label>时长 <input type="number" min="5" step="5" value="${Math.round((b.end - b.start) / MIN)}" data-change="mpDur" aria-label="时长（分钟）"> 分钟</label></div>`;
+      <label>时长 <input type="number" min="5" step="5" value="${Math.round((b.end - b.start) / MIN)}" data-change="mpDur" aria-label="时长（分钟）"> 分钟</label>
+      ${toggle("观测方式","mpMode",[["center","中心跟踪"],["wobble","Wobble"]],b.wobble ? "wobble" : "center")}
+      ${b.wobble ? wobbleEditor(date, b, plan) : ""}</div>`;
   }
 
   const sky = (date, plan) => `<div class="tt-skybox" data-mp-trajectory>${WBTurntablePanel.sky(plan, look(date))}</div>`;
@@ -9339,9 +9506,10 @@ const WBManual = (() => {
       ${msg ? `<p class="mp-msg${msg.bad ? " is-bad" : ""}" role="status">${U.esc(msg.text)}</p>` : ""}
       ${blocks.length ? `<div class="mp-chart" data-mp-chart>${chart(date, plan, blocks)}</div>
         <p class="note">拖色块改时间、拖右边缘改时长，点色块或表里一行可以精确修改。转台行：灰色是转动，琥珀色是退缆，浅色虚框是等待，空着的是截掉的时段（手排色块上同时盖斜纹）；方位行：虚线是 ±270° 限位，浅红是禁行方位。</p>
-        ${editor(date)}${table(date, plan)}
+        ${editor(date, plan)}<div data-mp-results>${table(date, plan)}
         <p class="small">${blocks.length} 段，共 ${Math.round(total)} 分钟${bad ? ` · <span class="danger">${bad} 段有观测提示</span>` : ""}</p>
-        ${sigmaLine(date)}` :
+        ${blocks.some(b => b.wobble) ? '<p class="note">Wobble 段的虚线为源中心，粗线为指向。未计偏轴响应，显著性只估算中心跟踪段。</p>' : ""}
+        ${sigmaLine(date)}</div>` :
         '<p class="note">在上面表里源名后点“排入”（下面的亮星表也可以），这个源就放进这一晚能看到的第一个空档（默认 60 分钟）；之后拖动色块调时间。</p>'}
       <div class="mp-actions">
         ${blocks.length ? `<button type="button" class="btn primary" data-act="mpExport" data-arg="turntable" title="输入卡、逐秒主轨迹、原始地理角、四张图和检查报告">导出转台 ZIP</button>
@@ -9360,6 +9528,26 @@ const WBManual = (() => {
     const host = document.querySelector("[data-mp-host]");
     if (host) host.outerHTML = card(date);
     if (refreshSidebar) WBWindows.refreshTurntableSidebar(selectTurntable);
+  }
+
+  // 输入框失焦时 change 早于下一个按钮的 click。只刷新计算结果，保留编辑控件和焦点。
+  function updateValues(date) {
+    const host = document.querySelector("[data-mp-host]");
+    if (!host?.querySelector(".mp-edit") || notice) return redraw(date, {selectTurntable:true});
+    const next = document.createElement("template");
+    next.innerHTML = card(date);
+    host.querySelector(".mp-msg")?.remove();
+    for (const selector of ["[data-mp-chart]", "[data-mp-results]", ".mp-w-steps summary", ".mp-w-steps .scroll-x", ".mp-w-note", ".tt-panel"]) {
+      const old = host.querySelector(selector), fresh = next.content.querySelector(selector);
+      if (old && fresh) old.replaceChildren(...fresh.childNodes);
+    }
+    for (const el of host.querySelectorAll(".mp-edit input")) {
+      const value = next.content.querySelector(`.mp-edit [data-change="${el.dataset.change}"]`).value;
+      if (el.value !== value) el.value = value;
+    }
+    const pa = host.querySelector("input[data-change=mpPa]");
+    if (pa) for (const btn of host.querySelectorAll("[data-act=mpPa]")) btn.setAttribute("aria-pressed", String(+btn.dataset.arg === +pa.value));
+    WBWindows.refreshTurntableSidebar(true);
   }
 
   // 拖动：按下色块移动，按下右边缘改时长；松手后保存
@@ -9424,7 +9612,7 @@ const WBManual = (() => {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
   const csv = rows => rows.map(r => r.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(",")).join("\n");
-  const bj = t => { const d = new Date(t + (WBPolicy.display()?.utc_offset_hours ?? 8) * 36e5); return d.toISOString().slice(0, 16).replace("T", " "); };
+  const bj = (t, withSeconds = false) => { const d = new Date(t + (WBPolicy.display()?.utc_offset_hours ?? 8) * 36e5); return d.toISOString().slice(0, withSeconds ? 19 : 16).replace("T", " "); };
   function showExactExport(date, preview, plan) {
     if (WBWindows.night !== date) return;
     const text = WBTurntablePanel.adoptPrecise(preview, plan);
@@ -9433,6 +9621,7 @@ const WBManual = (() => {
   async function exportPlan(kind, button) {
     const date = WBWindows.night, blocks = list(date), status = check(date);
     if (!blocks.length) return;
+    const hasOffsets = blocks.some(b => b.wobble);
     if (kind === "turntable") {
       if (button) button.disabled = true;
       try {
@@ -9446,21 +9635,44 @@ const WBManual = (() => {
       } finally { if (button) button.disabled = false; }
     } else if (kind === "tasks") {
       const a2 = x => U.fin(x) ? x.toFixed(2) : "";
+      const hasTransitions = blocks.some(b => wobbleOf(b)?.transition_seconds != null);
       download(`LACT_手排_${date}_任务.csv`, csv([["序号", "源", "类型", "赤经(°)", "赤纬(°)", "开始(北京时间)", "结束(北京时间)", "开始(UTC)", "结束(UTC)", "时长(分钟)",
-        "开始仰角(°)", "最低仰角(°)", "最高仰角(°)", "结束仰角(°)", "检查"],
+        "开始仰角(°)", "最低仰角(°)", "最高仰角(°)", "结束仰角(°)", "检查",
+        ...(hasOffsets ? ["观测方式","偏移角(°)","起始位置角(°)","轮换间隔(分钟)","计划方向"] : []),
+        ...(hasTransitions ? ["转向与稳定合计预留(秒)"] : [])],
         ...blocks.map((b, i) => { const r = altitudes(date, b.src, b.start, b.end);
           return [i + 1, b.src.name, isStar(b.src) ? "恒星" : "伽马源", b.src.ra_deg.toFixed(4), b.src.dec_deg.toFixed(4), bj(b.start), bj(b.end),
             new Date(b.start).toISOString().slice(0, 19) + "Z", new Date(b.end).toISOString().slice(0, 19) + "Z", Math.round((b.end - b.start) / MIN),
-            a2(r?.start), a2(r?.min), a2(r?.max), a2(r?.end), (status.get(b.id) || []).join("；") || "可以"]; })]), "text/csv");
+            a2(r?.start), a2(r?.min), a2(r?.max), a2(r?.end), (status.get(b.id) || []).join("；") || "可以",
+            ...(hasOffsets ? [!b.wobble ? "中心跟踪" : b.wobble.mode === "rotate" ? "Wobble 自动轮换" : "Wobble 固定方向",
+              b.wobble?.offset_deg ?? 0, b.wobble?.pa_deg ?? "", b.wobble?.mode === "rotate" ? b.wobble.interval_min : "",
+              b.wobble ? pointings(date,[b]).map(p => WBManualWobble.direction(p.src.wobble.pa_deg)).join(" → ") : ""] : []),
+            ...(hasTransitions ? [wobbleOf(b)?.transition_seconds ?? ""] : [])]; })]), "text/csv");
     } else if (kind === "pointing") {
-      const rows = [["时间(UTC)", "时间(北京时间)", "源", "赤经(°)", "赤纬(°)", "高度角(°)", "方位角(°)", "天顶角(°)"]];
-      for (const b of blocks) {
+      const rows = [["时间(UTC)", "时间(北京时间)", "源", "赤经(°)", "赤纬(°)", "高度角(°)", "方位角(°)", "天顶角(°)",
+        ...(hasOffsets ? ["偏移角(°)","位置角(°)","源中心赤经(°)","源中心赤纬(°)","时段"] : [])]];
+      let spans = blocks, withSeconds = false;
+      if (hasOffsets) {
+        // 按精算卡的跟踪区间导出，避免在换向、等待或未跟踪时写入虚假的指向。
+        const preview = turntable(date, blocks), exact = turntable(date, blocks, true);
+        if (!exact.checks?.ok || exact.errors.length) {
+          notice = {bad:true, text:exact.errors[0] || "逐秒转台检查未通过，无法导出指向。"};
+          redraw(date); return;
+        }
+        withSeconds = !!exact.wobbleAlignmentSeconds;
+        spans = exact.tracking.map(t => ({start:t.start*1000, end:t.end*1000,
+          src:{...t.source, ra_deg:t.coordinates[0], dec_deg:t.coordinates[1]}}));
+        showExactExport(date, preview, exact);
+      }
+      for (const [i,b] of spans.entries()) {
         const times = [];
         for (let t = b.start; t < b.end; t += 10 * MIN) times.push(t);
-        times.push(b.end);
+        if (!hasOffsets || spans[i+1]?.start !== b.end) times.push(b.end);
+        const center = b.src.center ?? b.src, digits = hasOffsets ? 7 : 4;
         for (const t of times) {
           const p = WBGeo.sky(t, [{id: b.src.id, ra_deg: b.src.ra_deg, dec_deg: b.src.dec_deg, ra: b.src.ra_deg, dec: b.src.dec_deg}]).sources[0];
-          rows.push([new Date(t).toISOString().slice(0, 19) + "Z", bj(t), b.src.name, b.src.ra_deg.toFixed(4), b.src.dec_deg.toFixed(4), p ? p.alt.toFixed(2) : "", p ? p.az.toFixed(2) : "", p ? (90 - p.alt).toFixed(2) : ""]);
+          rows.push([new Date(t).toISOString().slice(0, 19) + "Z", bj(t, withSeconds), b.src.name, b.src.ra_deg.toFixed(digits), b.src.dec_deg.toFixed(digits), p ? p.alt.toFixed(2) : "", p ? p.az.toFixed(2) : "", p ? (90 - p.alt).toFixed(2) : "",
+            ...(hasOffsets ? [b.src.wobble?.offset_deg ?? 0, b.src.wobble?.pa_deg ?? "", center.ra_deg.toFixed(7), center.dec_deg.toFixed(7), "转台跟踪"] : [])]);
         }
       }
       download(`LACT_手排_${date}_指向.csv`, csv(rows), "text/csv");
@@ -9472,7 +9684,7 @@ const WBManual = (() => {
         ...(blocks.some(b => isStar(b.src)) && typeof WBStars !== "undefined" ? {star_conditions: {max_zenith_deg: WBStars.COND.zenith, moon_sep_deg_when_up: WBStars.COND.moon, sun_max_deg: WBStars.COND.sun, moonlight_ok: true}} : {}),
         altitude_note: "alt_* 为几何仰角（度，不计大气折射）：段开始、段内最低、段内最高、段结束",
         blocks: blocks.map(b => { const r = altitudes(date, b.src, b.start, b.end), r2 = x => U.fin(x) ? Math.round(x * 100) / 100 : null;
-          return {source: b.src, start_utc: new Date(b.start).toISOString(), end_utc: new Date(b.end).toISOString(),
+          return {source: b.src, ...(b.wobble ? {wobble:wobbleOf(b)} : {}), start_utc: new Date(b.start).toISOString(), end_utc: new Date(b.end).toISOString(),
             alt_start: r2(r?.start), alt_min: r2(r?.min), alt_max: r2(r?.max), alt_end: r2(r?.end), checks: status.get(b.id) || []}; }),
         turntable: WBTurntablePanel.projection(plan)};
       download(`LACT_手排_${date}.json`, JSON.stringify(doc, null, 2), "application/json");
@@ -9491,6 +9703,25 @@ const WBManual = (() => {
     if (host) window.scrollTo({top: host.getBoundingClientRect().top + window.scrollY - (document.querySelector(".top")?.offsetHeight || 0) - 12, behavior: "smooth"});
   };
   App.acts.mpSel = id => { sel = id; redraw(); };
+  function setWobble(change, sameControls = false) {
+    const date = WBWindows.night, b = list(date).find(x => x.id === sel);
+    if (!b) return;
+    try {
+      if (!change) delete b.wobble;
+      else b.wobble = WBManualWobble.settings({...(b.wobble || WBManualWobble.initial()), ...change}, minRun(), isStar(b.src));
+      save();
+    } catch (e) { notice = {bad:true, text:e.message}; }
+    if (sameControls) return updateValues(date);
+    const open = document.querySelector(".mp-w-steps")?.open;
+    redraw(date, {selectTurntable:true});
+    if (open) document.querySelector(".mp-w-steps")?.setAttribute("open", "");
+  }
+  App.acts.mpMode = mode => setWobble(mode === "wobble" ? {} : null);
+  App.acts.mpCycle = mode => setWobble({mode});
+  App.acts.mpOffset = value => setWobble({offset_deg:Number(value)}, true);
+  App.acts.mpPa = value => setWobble({pa_deg:value === "" ? NaN : Number(value)}, true);
+  App.acts.mpInterval = value => setWobble({interval_min:Number(value)}, true);
+  App.acts.mpTransition = value => setWobble({transition_seconds:Number(value)}, true);
   App.acts.mpDel = id => {
     const date = WBWindows.night, before = plans[date] || [];
     const remaining = before.filter(b => b.id !== id);
@@ -9515,15 +9746,15 @@ const WBManual = (() => {
     const off = (WBPolicy.display()?.utc_offset_hours ?? 8) * 36e5, day = U.dayMs(date) + (+m[1] < 12 ? 864e5 : 0);
     const s = snap(day + (+m[1] * 60 + +m[2]) * MIN - off), len = b.end - b.start, [a, e] = WBPolicy.bounds(date);
     const start = Math.min(e - len, Math.max(a, s));
-    if (start === b.start) { if (value !== hm(start)) redraw(date); return; }
-    b.start = start; b.end = start + len; save(); redraw(date, {selectTurntable: true});
+    if (start === b.start) { if (value !== hm(start)) updateValues(date); return; }
+    b.start = start; b.end = start + len; save(); updateValues(date);
   };
   App.acts.mpDur = value => {
     const date = WBWindows.night, b = (plans[date] || []).find(x => x.id === sel), v = Number(value);
     if (!b || !U.fin(v) || v <= 0) return;
     const end = Math.min(WBPolicy.bounds(date)[1], b.start + Math.max(SNAP, snap(v * MIN)));
-    if (end === b.end) { if (v !== Math.round((end - b.start) / MIN)) redraw(date); return; }
-    b.end = end; save(); redraw(date, {selectTurntable: true});
+    if (end === b.end) { if (v !== Math.round((end - b.start) / MIN)) updateValues(date); return; }
+    b.end = end; save(); updateValues(date);
   };
   App.acts.mpImport = async (_, el) => {
     const file = el.files?.[0];
@@ -9531,11 +9762,15 @@ const WBManual = (() => {
     try {
       const doc = JSON.parse(await file.text());
       if (doc?.schema !== "lact-manual-night" || !U.isDay(doc.night_local_date) || !Array.isArray(doc.blocks)) throw Error("不是手排计划 JSON");
-      plans[doc.night_local_date] = doc.blocks.map(b => ({id: Math.random().toString(36).slice(2, 9),
+      const imported = doc.blocks.map(b => ({id: Math.random().toString(36).slice(2, 9),
+        ...(b.wobble != null ? {wobble:WBManualWobble.settings(b.wobble, minRun(), isStar(b.source))} : {}),
         src: {id: String(b.source?.id || b.source?.name), name: String(b.source?.name || b.source?.id),
           trajectoryName: typeof b.source?.trajectoryName === "string" ? b.source.trajectoryName : undefined,
           ra_deg: +b.source?.ra_deg, dec_deg: +b.source?.dec_deg, ...(b.source?.kind === "star" ? {kind: "star", ...pmFields(b.source)} : {})},
-        start: U.ms(b.start_utc), end: U.ms(b.end_utc)})).filter(b => U.fin(b.src.ra_deg) && U.fin(b.src.dec_deg) && U.fin(b.start) && U.fin(b.end) && b.end > b.start);
+        start: U.ms(b.start_utc), end: U.ms(b.end_utc)}));
+      if (imported.some(b => !U.fin(b.src.ra_deg) || !U.fin(b.src.dec_deg) || !U.fin(b.start) || !U.fin(b.end)
+          || b.end <= b.start || b.end-b.start > 86400000 || Math.abs(b.src.dec_deg)>90 || b.src.ra_deg<0 || b.src.ra_deg>=360)) throw Error("手排块时刻或坐标无效");
+      plans[doc.night_local_date] = imported;
       save(); sel = null;
       App.acts.wiGoNight(doc.night_local_date);
       WBWindows.refreshTurntableSidebar(true);
@@ -12014,7 +12249,8 @@ const WBTurntablePlan = (() => {
 
   function prepare(source,start,end,date,p,precise){
     const star=source.kind==="star", proper=star && Number.isFinite(source.pmRA) && Number.isFinite(source.pmDec) && Number.isFinite(source.epochJYear);
-    const [ra,dec]=proper ? astro().properMotion(source,day(date)) : [source.ra_deg,source.dec_deg];
+    // 展开的手排 Wobble 已先对恒星中心应用自行，再按位置角偏移。
+    const [ra,dec]=proper && !source.wobble ? astro().properMotion(source,day(date)) : [source.ra_deg,source.dec_deg];
     const card=E.formatCoordinates(ra,dec), coordinates=E.parseCoordinates(card.ra,card.dec);
     const track=sky(...coordinates,start,end,date,p,precise);
     const geometric=track.map(row=>wrap(row[0]+p.bias.az));
@@ -12060,13 +12296,25 @@ const WBTurntablePlan = (() => {
 
   function firstChoices(block, cursor, previous, p, step){
     const {track,start,end}=block;
-    for(let a=up(cursor,step);a<end;a+=step){
+    // 只有从同一手排块的上一方向直接换过来，才按整秒找最早可跟踪时刻。
+    // 重新进入可见区、退缆后恢复、另一个手排块仍用原对齐步长。
+    const rotation=block.rotationFrom!=null && previous?.id===block.rotationFrom && previous.end===start;
+    const startStep=rotation ? 1 : step;
+    // 从上一段结束起计总预留。到候选开跟时刻重新算转向与到位约束，
+    // 过长就继续逐秒找，富余时间由 emit 在目标指向停稳。
+    if(rotation){
+      const budget=block.src.wobble.transition_seconds ?? globalThis.WBManualWobble.transition.defaultSeconds;
+      cursor=Math.max(cursor, previous.end+budget);
+    }
+    for(let a=up(cursor,startStep);a<end;a+=startStep){
       const i=a-start;
       if (i<0 || !track.stop[i]) continue;
       const results=[];
       for(const offset of track.offsets(i)){
         const path=track.family(offset);
-        let last=down(Math.min(end,start+path.ends[i]),step);
+        // 轮换周期可以不是对齐步长的倍数。能跟到换向点就跟满，外边界照旧。
+        const limit=Math.min(end,start+path.ends[i]);
+        let last=block.rotateAfter && limit===end && track.stop[end-start] ? end : down(limit,step);
         while(last>a && !track.stop[last-start]) last-=step;
         if (last<=a) continue;
         const from=track.pose(i,offset), to=track.pose(last-start,offset);
@@ -12077,6 +12325,8 @@ const WBTurntablePlan = (() => {
         if (!continuing && (!route || previous && previous.end+route.seconds+p.reserveSeconds>a)) continue;
         results.push({start:a,end:last,from,to,offset,route,card:track.card,coordinates:track.coordinates,
           proper:track.proper,source:block.src,id:block.id,sourceId:block.src.id,name:block.src.name,
+          ...(block.parentId ? {parentId:block.parentId} : {}),
+          ...(rotation ? {rotation:true,transitionSeconds:a-previous.end} : {}),
           stopReason:path.ends[i]<end-start ? reasons[path.failure[path.ends[i]+1]] : last===down(end,step) ? "观测结束向前对齐" : reasons[4]});
       }
       if(results.length) return results;
@@ -12087,8 +12337,9 @@ const WBTurntablePlan = (() => {
   const longer = (a,b) => b.end-a.end || (a.route?.seconds||0)-(b.route?.seconds||0);
   function blockChoices(block,state,p,step){
     const first=firstChoices(block,Math.max(block.start,state.last?.end??block.start),state.last,p,step);
-    if(!first.length) return [state];
-    return first.map(choice=>{
+    // 非整格的结束点只能用于紧接着的换向。下一方向跳过时，保留整格收尾的方案。
+    if(!first.length) return state.last && state.last.end%step ? [] : [state];
+    const choices=first.map(choice=>{
       const pieces=[...state.pieces];
       let part=choice, seconds=state.seconds, travel=state.travel;
       while(part){
@@ -12097,6 +12348,10 @@ const WBTurntablePlan = (() => {
       }
       return {pieces,last:pieces.at(-1),seconds,travel};
     });
+    if(block.rotateAfter && block.end%step && choices.some(c=>c.last.end===block.end)){
+      choices.push(...blockChoices({...block,rotateAfter:false},state,p,step));
+    }
+    return choices;
   }
 
   const adjust = (start,end,type,reason,source,lostSeconds=0) => ({start,end,type,reason,source,
@@ -12162,23 +12417,26 @@ const WBTurntablePlan = (() => {
 
   function losses(block, pieces, adjustments){
     const kept=pieces.filter(piece=>piece.id===block.id);
+    const cut=(start,end,reason)=>adjustments.push({...adjust(start,end,"cut",reason,block.src,end-start),
+      blockId:block.id, ...(block.parentId ? {parentId:block.parentId} : {})});
     let cursor=block.rawStart, reason;
-    const leading=end=>{
+    const leading=(end, rotation=false)=>{
+      const wait=rotation ? "Wobble 转向与稳定" : reasons[0];
       const causes=new Set();
       for(let i=0;block.track&&i<end-block.rawStart;i++) causes.add(block.track.blocking(i));
       const labels=[...causes].filter(Boolean).map(code=>reasons[code]);
-      if(causes.has(0)&&labels.length) labels.push(reasons[0]);
-      return labels.join("，另有") || reasons[0];
+      if(causes.has(0)&&labels.length) labels.push(wait);
+      return labels.join("，另有") || wait;
     };
     for(const part of kept){
       if(part.start>cursor){
         const kind=part.route?.kind;
-        const detail=kind==="unwind"?"座架方位限位，腾出时间退缆":reason??leading(part.start);
-        adjustments.push(adjust(cursor,part.start,"cut",detail,block.src,part.start-cursor));
+        const detail=kind==="unwind"?"座架方位限位，腾出时间退缆":reason??leading(part.start,part.rotation);
+        cut(cursor,part.start,detail);
       }
       cursor=part.end; reason=part.stopReason;
     }
-    if(block.rawEnd>cursor) adjustments.push(adjust(cursor,block.rawEnd,"cut",reason??leading(block.rawEnd),block.src,block.rawEnd-cursor));
+    if(block.rawEnd>cursor) cut(cursor,block.rawEnd,reason??leading(block.rawEnd));
     return kept.reduce((sum,t)=>sum+t.end-t.start,0);
   }
 
@@ -12220,8 +12478,17 @@ const WBTurntablePlan = (() => {
           throw Error("手排块时刻或坐标无效");
         const track=end>start ? prepare(src,start,end,date,p,precise) : null;
         if(track?.star&&!track.proper) result.warnings.push(`${src.name} 缺少完整自行，沿用目录坐标`);
-        return {id:b.id??String(i),src,rawStart,rawEnd,start,end,track};
+        return {id:b.id??String(i),parentId:b.parentId,src,rawStart,rawEnd,start,end,track};
       }).sort((a,b)=>a.start-b.start);
+      // 只有自动轮换会把同一手排块展开成多个相邻指向。相邻的独立手排块不能合并。
+      for(let i=1;i<prepared.length;i++){
+        const prev=prepared[i-1], next=prepared[i];
+        if(next.parentId==null || prev.parentId!==next.parentId || prev.end!==next.start ||
+           prev.src.id!==next.src.id || !prev.src.wobble || !next.src.wobble || prev.track.star || next.track.star) continue;
+        prev.rotateAfter=true;
+        next.rotationFrom=prev.id;
+        result.wobbleAlignmentSeconds=1;
+      }
       let states=[{pieces:[],last:null,seconds:0,travel:0}];
       for(const block of prepared){
         if(!block.track) continue;
@@ -12278,6 +12545,20 @@ const WBTurntablePanel = (() => {
   const bjt = t => iso(t + 8 * HOUR).slice(0, 19).replace("T", " ");
   const hm = t => bjt(t).slice(11, 16);
   const hms = t => bjt(t).slice(11);
+  const durationText = seconds => {
+    const minutes = Math.floor(seconds / 60), rest = seconds % 60;
+    if (!rest) return `${minutes} 分钟`;
+    return minutes ? `${minutes} 分 ${rest} 秒` : `${rest} 秒`;
+  };
+  const trackingText = (seconds, plannedMinutes) =>
+    `跟踪 ${seconds % 60 ? durationText(seconds) : seconds / 60} / ${plannedMinutes} 分钟`;
+  function transitionText(tracks) {
+    const changes = tracks.filter(t => t.rotation);
+    if (!changes.length) return "";
+    const total = changes.reduce((sum, t) => sum + t.transitionSeconds, 0);
+    const extra = changes.filter(t => t.transitionSeconds > t.source.wobble.transition_seconds).length;
+    return `${changes.length} 次换向共占 ${durationText(total)}${extra ? `，其中 ${extra} 次超过预留` : ""}。`;
+  }
   const typeName = type => types[type] || type || "调整";
   const sourceName = v => typeof v === "string" ? v : v?.name || v?.id || "";
   const noteSource = "转台组输入卡 20261127 / 轨迹程序 20261126 版";
@@ -12317,7 +12598,7 @@ const WBTurntablePanel = (() => {
 
   function options() {
     const modes = siteParams().alignments;
-    return `<label class="tt-align" title="转台观测段的开始和结束落在几分钟的整点上">对齐 <select data-change="mpTurntableAlign">${modes.map(n => `<option value="${n}"${n === alignment() ? " selected" : ""}>${n ? `${n} 分钟` : "不对齐（整秒）"}</option>`).join("")}</select></label>`;
+    return `<label class="tt-align" title="手排整段起止和亮星按此设置对齐。天体源 Wobble 段内换向预留转向与稳定时间，按整秒接续。">对齐 <select data-change="mpTurntableAlign">${modes.map(n => `<option value="${n}"${n === alignment() ? " selected" : ""}>${n ? `${n} 分钟` : "不对齐（整秒）"}</option>`).join("")}</select></label>`;
   }
 
   function setAlignment(value) {
@@ -12417,6 +12698,48 @@ const WBTurntablePanel = (() => {
   }
 
   const skyHint = rows => `${hm(rows[0].time)}—${hm(rows.at(-1).time)} 北京时间 · 箭头示方向，悬停看时段`;
+  const direction = pa => typeof WBManualWobble !== "undefined" ? WBManualWobble.direction(pa) : `${pa}°`;
+  const wobbleLabel = src => {
+    if (!src?.wobble) return "";
+    const d = direction(src.wobble.pa_deg);
+    return d.endsWith("°") ? `PA ${d} · 偏移 ${src.wobble.offset_deg}°` : `向${d}偏 ${src.wobble.offset_deg}°`;
+  };
+  const pointedName = src => [sourceName(src), wobbleLabel(src)].filter(Boolean).join(" · ");
+
+  // 全天图上的两条轨迹按实角绘制。在源心局部图中放大偏移量，按天球北向东的位置角标出实际跟踪的方向。
+  const offsetTracks = plan => (plan.tracking || []).filter(t => t.source?.wobble && t.source.center);
+  function centerPoints({source, start, end}, site, project) {
+    const {ra_deg, dec_deg} = source.center;
+    const positions = WBTurntableAstro.track(ra_deg, dec_deg, start, end, 60, site);
+    if ((end - start) % 60) positions.push(...WBTurntableAstro.track(ra_deg, dec_deg, end, end, 1, site));
+    return positions.map(([az, alt]) => project({az, alt}));
+  }
+
+  function wobbleViews(tracks, look) {
+    const fields = new Map();
+    for (const {source} of tracks) {
+      const key = JSON.stringify([source.id, source.wobble.offset_deg]);
+      if (!fields.has(key)) fields.set(key, {source, angles: []});
+      fields.get(key).angles.push(source.wobble.pa_deg);
+    }
+    return Array.from(fields.values(), ({source, angles}) => {
+      const radius = source.wobble.offset_deg, color = look.colorOf(source.id);
+      const markers = Array.from(new Set(angles), pa => {
+        const x = 34 + 20 * Math.sin(pa * R), y = 34 - 20 * Math.cos(pa * R);
+        return `<circle data-tt-pa="${pa}" cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="3.5" fill="${color}"><title>${esc(direction(pa))} · ${radius}°</title></circle>`;
+      }).join("");
+      const sequence = angles.map(direction).join(" → ");
+      return `<div class="tt-wobble-view" data-tt-source="${esc(source.id)}" data-tt-radius="${radius}">
+        <svg viewBox="0 0 68 68" role="img" aria-label="相对源中心的指向，天球北向上、东向右">
+          <circle cx="34" cy="34" r="20" fill="none" stroke="var(--axis)" stroke-dasharray="2 2"/>
+          <path d="M30 34h8 M34 30v8" stroke="var(--ink)" stroke-width="1.5"/>
+          <g class="tt-axis" text-anchor="middle"><text x="34" y="7.5">N</text><text x="63" y="37">E</text></g>${markers}
+        </svg>
+        <div><b>${esc(look.nameOf(source))} · Wobble ${radius}°</b>
+          <div title="${esc(sequence)}">${esc(angles.slice(0, 4).map(direction).join(" → "))}${angles.length > 4 ? ` … 共 ${angles.length} 段` : ""}</div>
+          <span>十字为源中心，圆点为指向</span></div></div>`;
+    }).join("");
+  }
 
   function sky(plan, look = DEF_LOOK) {
     const {rows, params} = plan || {};
@@ -12446,16 +12769,18 @@ const WBTurntablePanel = (() => {
     const ring = z => { const [x, y] = coordinate({az: 150, alt: 90 - z}, center, center, radius); return `<circle cx="${center}" cy="${center}" r="${radius * z / 90}" class="tt-grid" fill="none"/><text x="${(x + 3).toFixed(1)}" y="${(y - 2).toFixed(1)}" class="tt-axis">${z}°</text>`; };
     const sources = [], seen = new Set();
     for (const g of segs) { const id = g.source?.id ?? g.source?.name ?? g.source; if (g.track && !seen.has(id)) { seen.add(id); sources.push(g); } }
+    const offsets = offsetTracks(plan);
+    const centers = offsets.map(t => `<polyline class="tt-source-track" points="${centerPoints(t, params.site, projection).map(pt).join(" ")}" pointer-events="none"/>`).join("");
     return `<svg class="tt-sky" viewBox="0 0 270 270" data-tt-sky role="img" aria-label="全天转台轨迹，北在上，东在右">
         <circle cx="${center}" cy="${center}" r="${radius}" class="tt-outer"/>
         <line x1="25" x2="245" y1="135" y2="135" class="tt-grid"/><line x1="135" x2="135" y1="25" y2="245" class="tt-grid"/>
         ${[70, 80].map(ring).join("")}
         <polygon points="${vertices(params.forbidden.az, params.forbidden.alt, center, center, radius).map(pt).join(" ")}" class="tt-forbidden"><title>禁行区：方位 ${params.forbidden.az[0]}°—${params.forbidden.az[1]}°，仰角 ${params.forbidden.alt[0]}°—${params.forbidden.alt[1]}°</title></polygon>
-        ${axes}${lines}${marks}<rect x="${px - 3}" y="${py - 3}" width="6" height="6" rx="1" class="tt-park"><title>停车位 ${params.parking[0]}°，${params.parking[1]}°</title></rect>
+        ${axes}${lines}${centers}${marks}<rect x="${px - 3}" y="${py - 3}" width="6" height="6" rx="1" class="tt-park"><title>停车位 ${params.parking[0]}°，${params.parking[1]}°</title></rect>
         <circle data-tt-cursor r="3.6" fill="none" stroke="var(--ink)" visibility="hidden" pointer-events="none"/>
         <text x="266" y="268" text-anchor="end" class="tt-axis">北上 · 东右</text>
-      </svg><div class="tt-legend">${sources.map(g => `<span><i style="background:${g.color}"></i>${esc(look.nameOf(g.source))}</span>`).join("")}<span><i class="tt-dashed"></i>转动</span><span><i class="tt-forbidden"></i>禁行区</span><span><i class="tt-park"></i>停车位</span></div>
-      <output class="tt-cursor-label" data-tt-tip aria-live="off">${skyHint(rows)}</output>`;
+      </svg><div class="tt-legend">${sources.map(g => `<span><i style="background:${g.color}"></i>${esc(look.nameOf(g.source))}</span>`).join("")}${centers ? '<span><i class="tt-center-key"></i>源中心</span>' : ""}<span><i class="tt-dashed"></i>转动</span><span><i class="tt-forbidden"></i>禁行区</span><span><i class="tt-park"></i>停车位</span></div>
+      <output class="tt-cursor-label" data-tt-tip aria-live="off">${skyHint(rows)}</output>${wobbleViews(offsets, look)}`;
   }
 
   function showHover(svg, plan, best) {
@@ -12470,12 +12795,20 @@ const WBTurntablePanel = (() => {
       target?.classList.add("tt-motion-active");
     }
     const mark = svg.querySelector("[data-tt-cursor]"), tip = svg.parentElement.querySelector("[data-tt-tip]");
+    const src = row?.kind === "track" && plan.tracking.find(t => t.start <= row.time && row.time <= t.end)?.source;
+    for (const view of svg.parentElement.querySelectorAll(".tt-wobble-view")) {
+      const same = src?.wobble && view.dataset.ttSource === String(src.id) && +view.dataset.ttRadius === src.wobble.offset_deg;
+      for (const dot of view.querySelectorAll("[data-tt-pa]")) {
+        dot.classList.toggle("is-active", !!same && +dot.dataset.ttPa === src.wobble.pa_deg);
+      }
+    }
     mark.setAttribute("visibility", best ? "visible" : "hidden");
     if (!best) { tip.textContent = skyHint(plan.rows); return; }
     mark.setAttribute("cx", best.x);
     mark.setAttribute("cy", best.y);
     const time = segment ? `${typeName(segment.type)} ${hms(segment.start)}—${hms(segment.end)} · ` : "";
-    tip.textContent = `${time}${hms(row.time)} · 方位 ${row.az.toFixed(3)}° · 仰角 ${row.alt.toFixed(3)}°`;
+    const offset = src?.wobble ? wobbleLabel(src) + " · " : "";
+    tip.textContent = `${time}${hms(row.time)} · ${offset}方位 ${row.az.toFixed(3)}° · 仰角 ${row.alt.toFixed(3)}°`;
   }
 
   function cursor(event) {
@@ -12532,9 +12865,10 @@ const WBTurntablePanel = (() => {
     const unwinds = (plan.segments || []).filter(s => s.type === "unwind").length, ok = !!plan.checks?.ok && !errors.length;
     const parkedAt = (plan.segments || []).findLast(s => s.type === "shutdown")?.end;
     const end = rows.at(-1).time;
+    const seconds = minutes => plan.wobbleAlignmentSeconds ? Math.round(minutes * 60) : Math.round(minutes) * 60;
     const parts = [`${hm(rows[0].time)} 出发`, ...(parkedAt != null ? [`${hms(parkedAt)} 回到停车位`] : []),
-      ...(parkedAt !== end ? [`${hms(end)} 轨迹结束`] : []), `跟踪 ${Math.round(actual)} / ${Math.round(planned)} 分钟`,
-      cuts.length ? `截短 ${cuts.length} 处，共 ${Math.round(lost)} 分钟` : "没有截短", ...(unwinds ? [`退缆 ${unwinds} 次`] : [])];
+      ...(parkedAt !== end ? [`${hms(end)} 轨迹结束`] : []), trackingText(seconds(actual), Math.round(planned)),
+      cuts.length ? `截短 ${cuts.length} 处，共 ${durationText(seconds(lost))}` : "没有截短", ...(unwinds ? [`退缆 ${unwinds} 次`] : [])];
     const tip = "检查速度、加速度、±270° 限位、禁行区和时间连续性（与转台组程序相同的规则）。页面按预览轨迹检查，导出时逐秒精算再查一遍。";
     return `<p class="tt-status${ok ? "" : " is-bad"}"><span class="pill${ok ? "" : " danger"}" title="${esc(tip)}">${ok ? "✓ 检查通过" : "检查未通过"}</span><span>${parts.join(" · ")}</span></p>
       ${ok ? "" : errors.map(e => `<p class="small danger" role="alert">${esc(e)}</p>`).join("")}`;
@@ -12545,19 +12879,20 @@ const WBTurntablePanel = (() => {
     const rows = plan.adjustments || [];
     return [["观测时段变动", rows.filter(v => v.type === "cut")], ["转台动作", rows.filter(v => v.type !== "cut")]];
   };
-  const lostText = row => {
+  const lostText = (row, precise) => {
     const minutes = row.lostMinutes ?? (row.lostSeconds || 0) / 60;
-    return minutes <= 0 ? "—" : String(Math.round(minutes));
+    return minutes <= 0 ? "—" : precise ? durationText(Math.round(minutes * 60)) : String(Math.round(minutes));
   };
 
   // 两张表同样的列宽；“转台动作”不损失观测时间，不要损失那一列
   function adjustments(plan) {
+    const precise = !!plan.wobbleAlignmentSeconds;
     const table = (heading, rows, loss) => rows.length ? `<h4>${heading}</h4>
       <table class="t tt-tbl${loss ? "" : " tt-noloss"}" aria-label="${heading}"><colgroup><col class="tt-col-time"><col class="tt-col-type"><col>${loss ? '<col class="tt-col-loss">' : ""}</colgroup>
-      <thead><tr><th>北京时间</th><th>类型</th><th>说明</th>${loss ? '<th class="num">少跟（分钟）</th>' : ""}</tr></thead><tbody>
+      <thead><tr><th>北京时间</th><th>类型</th><th>说明</th>${loss ? `<th class="num">少跟${precise ? "" : "（分钟）"}</th>` : ""}</tr></thead><tbody>
       ${rows.map(v => {
-        const lost = lostText(v), name = sourceName(v.source);
-        return `<tr><td class="num tt-c-time">${hms(v.start)}—${hms(v.end)}</td><td class="tt-c-type">${esc(typeName(v.type))}</td><td class="tt-c-why">${esc(name ? `${name} · ${v.reason}` : v.reason)}</td>${loss ? `<td class="num tt-c-loss${lost !== "—" ? " tt-loss-minutes" : ""}">${lost}</td>` : ""}</tr>`;
+        const lost = lostText(v, precise), name = pointedName(v.source);
+        return `<tr><td class="num tt-c-time">${hms(v.start)}—${hms(v.end)}</td><td class="tt-c-type">${esc(typeName(v.type))}</td><td class="tt-c-why">${esc(name ? `${name} · ${v.reason}` : v.reason)}</td>${loss ? `<td class="num tt-c-loss${!precise && lost !== "—" ? " tt-loss-minutes" : ""}">${lost}</td>` : ""}</tr>`;
       }).join("")}</tbody></table>` : "";
     return `<div class="tt-adjust">${adjustmentGroups(plan).map(([heading, rows], i) => table(heading, rows, i === 0)).join("")}
       ${warningsOf(plan).map(warning => `<p class="note">${esc(warning)}</p>`).join("")}</div>`;
@@ -12608,7 +12943,8 @@ const WBTurntablePanel = (() => {
     return canvas;
   }
 
-  function paintSky({rows, params}) {
+  function paintSky(plan) {
+    const {rows, params} = plan;
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1500;
     const ctx = canvas.getContext("2d"), center = 760, radius = 610;
@@ -12646,6 +12982,17 @@ const WBTurntablePanel = (() => {
     ctx.fillStyle = "#222"; ctx.fillText("Parking", x + 9, y + 15);
     ctx.fillStyle = "rgba(205,57,43,0.3)"; ctx.fillRect(1275, 124, 22, 15);
     ctx.fillStyle = "#222"; ctx.fillText("Forbidden", 1305, 138);
+    const offsets = offsetTracks(plan);
+    if (offsets.length) {
+      ctx.strokeStyle = "#222"; ctx.lineWidth = 2; ctx.setLineDash([3, 5]);
+      ctx.beginPath(); ctx.moveTo(1275, 165); ctx.lineTo(1297, 165); ctx.stroke();
+      ctx.fillText("Source center", 1305, 171);
+      for (const t of offsets) {
+        ctx.beginPath();
+        centerPoints(t, params.site, project).forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p));
+        ctx.stroke();
+      }
+    }
     return canvas;
   }
 
@@ -12712,6 +13059,7 @@ const WBTurntablePanel = (() => {
       `UT1−UTC 数据日期 ${eop.source_date || "未记录"}，原表末日 ${eop.eop_last_date || "未记录"}`,
       "转台组 Python 程序重算为准。方式 1 使用 Y，坐标执行值取自输入卡。新卡的赤纬为带符号的十进制度，保留七位小数。",
       "几何无大气折射。科学可见性提醒见手排计划，不拦转台导出。", `对齐 ${plan.alignment ? plan.alignment + " 分钟" : "整秒"}`,
+      ...(plan.wobbleAlignmentSeconds ? ["天体源 Wobble 换向预留包含转向与稳定，超出按实际间隔扣除。整段起止与亮星仍按所选设置对齐。"] : []),
       `参数 ${JSON.stringify(plan.params)}`, "", "物理检查"];
     for (const [label, result] of [["原始逐秒", c?.raw], ["保留三位小数后复查", c?.rounded]]) {
       const stat = value => typeof value === "number" ? value.toFixed(6) : "—";
@@ -12721,10 +13069,22 @@ const WBTurntablePanel = (() => {
         `  离禁行区最近距离（进出停车位期间） ${stat(result?.minForbiddenDistanceParking)}°`);
       for (const error of result?.errors || []) output.push(`  ${error.message ?? error}`);
     }
+    const offsets = offsetTracks(plan);
+    if (offsets.length) {
+      output.push("", "Wobble 实际跟踪（北京时间，位置角由天球北向东，赤经和赤纬单位为度）");
+      const summary = transitionText(offsets);
+      if (summary) output.push(summary);
+      for (const {start, end, source, coordinates, transitionSeconds} of offsets) {
+        const center = source.center, [ra, dec] = coordinates;
+        if (transitionSeconds != null) output.push(`  本次转向与稳定预留 ${source.wobble.transition_seconds} 秒，实际间隔 ${transitionSeconds} 秒`);
+        output.push(`${bjt(start)}—${bjt(end)}  ${sourceName(source)}  偏移 ${source.wobble.offset_deg}°  PA ${source.wobble.pa_deg}°`,
+          `  源中心 (${center.ra_deg.toFixed(7)}, ${center.dec_deg.toFixed(7)})  输入卡指向 (${ra.toFixed(7)}, ${dec.toFixed(7)})`);
+      }
+    }
     for (const [heading, rows] of adjustmentGroups(plan)) {
       if (!rows.length) continue;
-      output.push("", `${heading}（末列为损失分钟）`);
-      for (const a of rows) output.push(`${bjt(a.start)}—${bjt(a.end)}  ${typeName(a.type)}  ${sourceName(a.source)}  ${a.reason}  ${lostText(a)}`);
+      output.push("", `${heading}（末列为${plan.wobbleAlignmentSeconds ? "少跟时长" : "损失分钟"}）`);
+      for (const a of rows) output.push(`${bjt(a.start)}—${bjt(a.end)}  ${typeName(a.type)}  ${pointedName(a.source)}  ${a.reason}  ${lostText(a, plan.wobbleAlignmentSeconds)}`);
     }
     output.push("", "每源时长（分钟）");
     for (const s of plan.stats || []) output.push(`${sourceName(s.source)}  手排 ${s.plannedMinutes.toFixed(2)}  跟踪 ${s.actualMinutes.toFixed(2)}`);
@@ -12780,7 +13140,9 @@ const WBTurntablePanel = (() => {
 
   function projection(plan) {
     return {version: VERSION, alignment_minutes: plan.alignment, timestamp_basis: "UTC",
-      tracking: (plan.tracking || []).map(row => ({source: row.source, block_id: row.id, start_utc: iso(row.start), end_utc: iso(row.end)})),
+      ...(plan.wobbleAlignmentSeconds ? {nonstellar_wobble_alignment_seconds:plan.wobbleAlignmentSeconds} : {}),
+      tracking: (plan.tracking || []).map(row => ({source: row.source, block_id: row.id, start_utc: iso(row.start), end_utc: iso(row.end),
+        ...(row.rotation ? {transition_before_seconds:row.transitionSeconds} : {})})),
       adjustments: (plan.adjustments || []).map(row => ({type: row.type, source: row.source, start_utc: iso(row.start), end_utc: iso(row.end), reason: row.reason, lost_minutes: row.lostMinutes})), errors: plan.errors || [], warnings: warningsOf(plan)};
   }
 
@@ -12790,7 +13152,7 @@ const WBTurntablePanel = (() => {
     document.addEventListener("toggle", openPlots, true);
   }
 
-  return {evaluate, adoptPrecise, options, setAlignment, sky, azRow, status, adjustments, typeName, displayTime: hms, report, files, zip, gradient, projection};
+  return {evaluate, adoptPrecise, options, setAlignment, sky, azRow, status, adjustments, typeName, displayTime: hms, trackingText, transitionText, report, files, zip, gradient, projection};
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = WBTurntablePanel;
